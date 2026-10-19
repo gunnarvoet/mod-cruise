@@ -88,3 +88,11 @@ def test_fill_depths_keeps_existing_when_uncovered(grid_file):
     )
     out = fill_depths(plan, Bathymetry([grid_file]))
     assert out.item("a").depth == 3000
+
+
+def test_depths_vectorized_with_nan_outside(grid_file):
+    import numpy as np
+
+    out = Bathymetry([grid_file]).depths([2.0, 20.0], [1.0, 1.0])
+    assert out[0] == pytest.approx(1200.0)
+    assert np.isnan(out[1])

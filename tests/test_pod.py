@@ -76,3 +76,21 @@ def test_window_independent_of_stored_offset():
     plan = _plan(depart=datetime(2027, 3, 1, 23, tzinfo=plus1))
     rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 12.0, "dm", -1.0)
     assert [r.label for r in rows] == ["→", "S01", "→", "P"]
+
+
+def test_weather_block_row_has_no_position():
+    plan = m.Plan(
+        items=[
+            m.Port(
+                id="p0",
+                name="P",
+                position=m.Position(lat=0, lon=0),
+                depart=datetime(2027, 3, 2, 8, tzinfo=UTC),
+            ),
+            m.WeatherBlock(id="wx", name="WX", hours=12),
+            m.Port(id="p1", name="P", position=m.Position(lat=0, lon=0)),
+        ]
+    )
+    rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 0.0, "decimal", 0.0)
+    wx = [r for r in rows if r.label == "WX"][0]
+    assert wx.work == "weather contingency" and wx.lat == "" and wx.duration_hours == 12.0

@@ -93,3 +93,12 @@ def test_kml_has_placemarks():
     text = to_kml(compute_schedule(plan), plan)
     assert text.count("<Placemark>") == 6  # 4 rows + hazard + route
     assert "<coordinates>0.0000,1.0000" in text  # S01 as lon,lat
+
+
+def test_csv_depth_column_from_plan(tmp_path):
+    plan = _plan()
+    to_csv(compute_schedule(plan), tmp_path / "s.csv", plan=plan)
+    with open(tmp_path / "s.csv") as f:
+        rows = list(csv.DictReader(f))
+    assert rows[1]["depth_m"] == "1010"
+    assert rows[0]["depth_m"] == ""
