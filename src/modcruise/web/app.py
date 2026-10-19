@@ -31,11 +31,11 @@ from modcruise.basemap import colormap_stops
 from modcruise.bathymetry import Bathymetry
 from modcruise.cruise import Cruise, StaleVersionError, _write_toml
 from modcruise.feed import make_feed
+from modcruise.layers import LayerRegistry, entry_payload
 from modcruise.models import Plan
 from modcruise.pod import plan_of_day
 from modcruise.schedule import ScheduleError
 from modcruise.web.compute import compute_response, iso
-from modcruise.web.events import watch_layers
 from modcruise.web.live_state import LiveState, ReplayClock, WallClock
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -141,21 +141,27 @@ def create_app(cruise_dir: Path) -> FastAPI:
             return make_feed(feed_config, cruise.path)
 
     live = LiveState(cruise, cruise.config.projection, feed_config, clock, feed_factory)
+    registry = LayerRegistry(
+        cruise.layers_dir, cruise.cache_dir / "layers", cruise.config.layers, publish=live.publish
+    )
+    registry.scan(force=True)  # so a client without the lifespan sees the folder at once
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        task = asyncio.create_task(live.run())
+        tasks = [asyncio.create_task(live.run()), asyncio.create_task(registry.run())]
         try:
             yield
         finally:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await task
+            for task in tasks:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
 
     app = FastAPI(title="modcruise", docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.cruise = cruise
     app.state.bathy = bathy
     app.state.live = live
+    app.state.registry = registry
 
     # accounts: ship mode only; solo mode has no login and records "editor"
     users = Users(cruise.path / "users.toml")
@@ -368,21 +374,39 @@ def create_app(cruise_dir: Path) -> FastAPI:
             data = path.read_bytes()
         return Response(data, media_type=EXPORT_TYPES[fmt], headers=headers)
 
-    layers_dir = cruise.path / "layers"
+    layers_dir = cruise.layers_dir
 
     @app.get("/api/layers")
     def list_layers():
-        out = []
-        for d in sorted(layers_dir.iterdir()) if layers_dir.is_dir() else []:
-            m = d / "manifest.toml"
-            if m.is_file():
-                with open(m, "rb") as fh:
-                    meta = tomllib.load(fh)
-                out.append({"name": d.name, "kind": meta.get("kind"), "title": meta.get("title")})
+        # A non-forced scan is a handful of stats when nothing changed, and it makes a
+        # layer written by this process (the scratch layer) visible on the next read.
+        registry.scan()
+        return registry.listing()
+
+    @app.get("/api/layers/value")
+    def layer_values(lat: float, lon: float, sel: str = ""):
+        out: dict[str, float | None] = {}
+        for item in filter(None, sel.split(",")):
+            name, _, s = item.partition(":")
+            out[name] = registry.value(name, s or "0", lat, lon)
         return out
+
+    @app.get("/api/layers/{name}/{sel}/{z}/{x}/{y}.png")
+    def layer_tile(name: str, sel: str, z: int, x: int, y: int):
+        png = registry.tile(name, sel, z, x, y)
+        if png is None:
+            raise HTTPException(404, f"no tile {name}/{sel}/{z}/{x}/{y}")
+        return Response(
+            png,
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
 
     @app.get("/api/layers/{name}")
     def get_layer(name: str):
+        entry = registry.entry(name)
+        if entry is not None:
+            return entry_payload(entry)
         f = layers_dir / name / "features.geojson"
         if not f.is_file():
             raise HTTPException(404, f"no layer {name}")
@@ -447,14 +471,9 @@ def create_app(cruise_dir: Path) -> FastAPI:
         async def gen():
             # version events come from the live state's single watcher; the first
             # message tells the client the version it connected at
+            # layers events come from the registry's poller through the same queue
             queue = live.subscribe()
             queue.put_nowait({"event": "version", "data": {"current_version": live.plan_version}})
-
-            async def layers():
-                async for _ in watch_layers(layers_dir):
-                    queue.put_nowait({"event": "layers", "data": list_layers()})
-
-            tasks = [asyncio.create_task(layers())]
             last_position = 0.0
             try:
                 while True:
@@ -467,8 +486,6 @@ def create_app(cruise_dir: Path) -> FastAPI:
                     yield {"event": ev["event"], "data": json.dumps(jsonable_encoder(ev["data"]))}
             finally:
                 live.unsubscribe(queue)
-                for t in tasks:
-                    t.cancel()
 
         return EventSourceResponse(gen())
 

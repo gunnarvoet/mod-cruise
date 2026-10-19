@@ -1,0 +1,71 @@
+import shutil
+
+import pytest
+from fastapi.testclient import TestClient
+
+from modcruise.layers import LayerRegistry
+from modcruise.models import LayersConfig
+from modcruise.web.app import create_app
+
+
+@pytest.fixture
+def grid_client(cruise_dir, sst_file, mb_file):
+    shutil.copyfile(sst_file, cruise_dir / "layers" / "sst.nc")
+    shutil.copyfile(mb_file, cruise_dir / "layers" / "mb.nc")
+    (cruise_dir / "layers" / "mb.toml").write_text(
+        'title = "Multibeam"\ncmap = "Blues_r"\nvmin = -4500\nvmax = -1500\nopacity = 1.0\n'
+    )
+    (cruise_dir / "layers" / "bad.nc").write_bytes(b"junk")
+    return TestClient(create_app(cruise_dir))
+
+
+def test_list_mixed_kinds(grid_client):
+    r = grid_client.get("/api/layers").json()
+    assert r["folder"]["ok"] and r["folder"]["last_scan"].endswith("Z")
+    by = {e["name"]: e for e in r["layers"]}
+    assert by["bad"]["status"] == "error" and by["mb"]["opacity"] == 1.0
+    assert by["mb"]["title"] == "Multibeam"
+    assert by["sst"]["dims"][0]["labels"][2] == "2026-11-12 06:00"
+    assert grid_client.get("/api/layers/mb").json()["kind"] == "grid"
+
+
+def test_tile_and_bad_selection(grid_client):
+    r = grid_client.get("/api/layers/sst/2/5/14/12.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert "immutable" in r.headers["cache-control"]
+    assert grid_client.get("/api/layers/sst/7/5/14/12.png").status_code == 404
+    assert grid_client.get("/api/layers/nope/0/5/14/12.png").status_code == 404
+    assert grid_client.get("/api/layers/bad/0/0/0/0.png").status_code == 404
+
+
+def test_values(grid_client):
+    r = grid_client.get(
+        "/api/layers/value", params={"lat": 33.0, "lon": -17.0, "sel": "sst:2,mb:0,bad:0"}
+    ).json()
+    assert r["sst"] == pytest.approx(18 + 1.5 + 0.2) and r["mb"] is None and r["bad"] is None
+    r = grid_client.get("/api/layers/value", params={"lat": 32.15, "lon": -16.8, "sel": "mb:0"})
+    assert r.json()["mb"] == pytest.approx(-1500 - 10000 * 0.15, abs=1.0)
+
+
+def test_layers_dir_setting_is_honored(cruise_dir, sst_file, tmp_path):
+    share = tmp_path / "share"
+    share.mkdir()
+    shutil.copyfile(sst_file, share / "s.nc")
+    toml = cruise_dir / "cruise.toml"  # init already wrote a [layers] table with the defaults
+    toml.write_text(toml.read_text().replace('dir = "layers"', f'dir = "{share}"'))
+    c = TestClient(create_app(cruise_dir))
+    assert [e["name"] for e in c.get("/api/layers").json()["layers"]] == ["s"]
+
+
+async def test_registry_events_reach_subscribers(fake_live, cruise_dir, sst_file):
+    r = LayerRegistry(
+        cruise_dir / "layers",
+        cruise_dir / "cache",
+        LayersConfig(settle_s=0.0),
+        publish=fake_live.publish,
+    )
+    q = fake_live.subscribe()
+    shutil.copyfile(sst_file, cruise_dir / "layers" / "s.nc")
+    assert await r.poll_once() is True
+    ev = q.get_nowait()
+    assert ev["event"] == "layers" and ev["data"]["layers"][0]["name"] == "s"

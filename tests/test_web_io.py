@@ -55,9 +55,9 @@ def test_scratch_layer_round_trip(client):
             }
         ],
     }
-    assert client.get("/api/layers").json() == []
+    assert client.get("/api/layers").json()["layers"] == []
     assert client.put("/api/layers/scratch", json=fc).status_code == 200
-    assert client.get("/api/layers").json() == [
+    assert client.get("/api/layers").json()["layers"] == [
         {"name": "scratch", "kind": "features", "title": "Scratch"}
     ]
     assert client.get("/api/layers/scratch").json() == fc

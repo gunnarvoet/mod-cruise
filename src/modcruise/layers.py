@@ -11,6 +11,7 @@ import asyncio
 import os
 import shutil
 import sys
+import threading
 import time
 import tomllib
 from collections.abc import Callable
@@ -135,6 +136,7 @@ class LayerRegistry:
         self._seen: dict[str, tuple[str, float]] = {}
         self._feature_stamps: tuple = ()
         self._features: list[dict] = []
+        self._scan_lock = threading.Lock()  # the poller thread and a list request may overlap
 
     # scanning ---------------------------------------------------------------
 
@@ -167,6 +169,10 @@ class LayerRegistry:
         A new or changed file is read once its stamp has held for ``settle_s``
         (at once with ``force``). A folder that cannot be listed keeps every entry.
         """
+        with self._scan_lock:
+            return self._scan(force)
+
+    def _scan(self, force: bool) -> bool:
         now = self.clock()
         try:
             grids, feats, dirs = self._stamps()
