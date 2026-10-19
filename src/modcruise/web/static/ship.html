@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>modcruise ship</title>
+    <link rel="stylesheet" href="/static/vendor/maplibre-gl.css" />
+    <link rel="stylesheet" href="/static/style.css" />
+    <link rel="stylesheet" href="/static/ship.css" />
+    <script>
+      try {
+        const t = localStorage.getItem("modcruise:theme");
+        if (t) document.documentElement.dataset.theme = t;
+        const l = localStorage.getItem("modcruise:ship:layout");
+        document.documentElement.dataset.layout = l === "strip" ? "strip" : "column";
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="ship">
+      <div id="map">
+        <div id="live-banner" class="live-banner" hidden></div>
+        <div class="map-tools">
+          <button id="follow" class="tool" title="keep the ship centered">follow</button>
+          <button id="fit" class="tool" title="frame the plan and the ship">fit all</button>
+        </div>
+      </div>
+      <div id="status">
+        <div class="block now">
+          <h4 id="clock">--:--:-- UTC</h4>
+          <div id="pos" class="pos">–</div>
+          <div id="motion" class="dim">–</div>
+          <div id="age" class="age dim">no position yet</div>
+        </div>
+        <div class="block next">
+          <h4 id="next">Next</h4>
+          <div id="countdown" class="big">–</div>
+          <div id="eta" class="dim">–</div>
+        </div>
+        <div class="block then">
+          <h4>Then</h4>
+          <table id="rows" class="rows"></table>
+          <div id="end" class="dim"></div>
+        </div>
+        <div class="block toggles">
+          <h4>Layers</h4>
+          <div id="layers" class="chips"></div>
+          <h4>View</h4>
+          <div id="view" class="chips"></div>
+        </div>
+        <div id="foot" class="foot">
+          <span id="version">plan v?</span>
+          <a href="/edit">edit</a>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/static/ship.js"></script>
+  </body>
+</html>

@@ -307,6 +307,17 @@ def test_project_without_record_equals_saved_schedule():
     assert r["inferred"] == {}
 
 
+def test_project_is_json_serializable():
+    import json
+
+    c = departed_cursor()
+    p = plan_with_default()
+    now = datetime(2027, 3, 1, 9, tzinfo=UTC)
+    r = project(p, c, rec(now, 0.5, 1.0, 10.0), now, None, 0.0, cfg)
+    text = json.dumps(r)  # the event stream dumps it without FastAPI's encoder
+    assert '"arrive_position": {"lat": 1.0, "lon": 1.0}' in text
+
+
 def test_project_error_without_port():
     p = m.Plan(items=items()[1:])
     c = Cursor(cfg)

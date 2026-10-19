@@ -457,7 +457,7 @@ def create_app(cruise_dir: Path) -> FastAPI:
                         if wall - last_position < 1.0:
                             continue
                         last_position = wall
-                    yield {"event": ev["event"], "data": json.dumps(ev["data"])}
+                    yield {"event": ev["event"], "data": json.dumps(jsonable_encoder(ev["data"]))}
             finally:
                 live.unsubscribe(queue)
                 for t in tasks:

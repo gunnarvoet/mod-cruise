@@ -95,6 +95,19 @@ def test_events_carry_position_and_projection(fake_live):
     assert q.qsize() == 0
 
 
+def test_first_record_recomputes_even_without_cursor_change(fake_live):
+    # the startup projection ran before any fix; the first fix must refresh it
+    q = fake_live.subscribe()
+    t = datetime(2027, 3, 1, 7, tzinfo=UTC)  # before the port departure: no cursor change
+    fake_live.clock.set_now(t)
+    fake_live.on_record(rec(t, 0.0, 0.0, 0.0), t)
+    kinds = [q.get_nowait()["event"] for _ in range(q.qsize())]
+    assert kinds.count("projection") == 1
+    fake_live.on_record(rec(t + timedelta(seconds=15), 0.0, 0.0, 0.0), t + timedelta(seconds=15))
+    kinds = [q.get_nowait()["event"] for _ in range(q.qsize())]
+    assert kinds == ["position"]
+
+
 def test_plan_change_rebuilds_cursor_from_log(fake_live, ship_client, ship_cruise_dir, plan_json):
     _login(ship_client, ship_cruise_dir)
     t = datetime(2027, 3, 1, 10, tzinfo=UTC)

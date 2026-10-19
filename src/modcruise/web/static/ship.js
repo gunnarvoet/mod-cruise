@@ -1,0 +1,388 @@
+// The shipboard page: the map with editing off, the saved plan, the live ship, and
+// the projected schedule. Read-only; the edit link leads to the editor.
+
+import { api } from "./api.js";
+import { createMap } from "./map.js";
+import { attachLive, createLiveState, formatAge } from "./live.js";
+import { formatLat, formatLon } from "./geo.js";
+
+window.__errors = [];
+window.__renders = 0;
+document.addEventListener("modcruise:render", () => {
+  window.__renders += 1;
+});
+window.addEventListener("error", (ev) => window.__errors.push(ev.message));
+window.addEventListener("unhandledrejection", (ev) => window.__errors.push(String(ev.reason)));
+
+const $ = (id) => document.getElementById(id);
+
+function pref(key, fallback) {
+  try {
+    return localStorage.getItem(`modcruise:ship:${key}`) ?? fallback;
+  } catch (e) {
+    return fallback;
+  }
+}
+function setPref(key, value) {
+  try {
+    localStorage.setItem(`modcruise:ship:${key}`, value);
+  } catch (e) {
+    // private window: the choice lasts for this page only
+  }
+}
+
+const prefs = {
+  layout: pref("layout", "column") === "strip" ? "strip" : "column",
+  coords: pref("coords", "dm") === "decimal" ? "decimal" : "dm",
+  follow: pref("follow", "0") === "1",
+};
+document.documentElement.dataset.layout = prefs.layout;
+
+const cruise = await api.getCruise();
+const manifest = cruise.manifest ?? {
+  box: [-180, 180, -60, 60],
+  max_zoom: 6,
+  contour_interval_m: 200,
+  thick_contours_m: [1000, 2000, 3000, 4000],
+  shore_contour_m: 100,
+  colormap: "Blues_r",
+};
+const handle = createMap($("map"), manifest, { editable: false });
+const live = createLiveState({ staleAfterS: cruise.config.feed?.stale_after_s ?? 60 });
+live.setFollow(prefs.follow);
+window.shipPage = { handle, live, cruise };
+
+api.colormaps().then((maps) => {
+  if (maps[manifest.colormap]) handle.setColormap(maps[manifest.colormap]);
+});
+
+// ----- plan and layers --------------------------------------------------
+
+let plan = null;
+let result = null;
+const layerState = { track: true, contours: true, features: {} };
+
+async function loadPlan() {
+  plan = await api.getPlan();
+  result = await api.compute(plan);
+  render();
+}
+
+async function loadLayers() {
+  const list = await api.layers();
+  const names = new Set();
+  for (const l of list) {
+    if (l.kind !== "features") continue;
+    names.add(l.name);
+    if (!(l.name in layerState.features)) layerState.features[l.name] = true;
+    try {
+      const fc = await api.getLayer(l.name);
+      handle.setFeatureLayer(l.name, fc, { title: l.title ?? l.name });
+      handle.setLayerVisible(`feat-${l.name}`, layerState.features[l.name]);
+    } catch (e) {
+      window.__errors.push(`layer ${l.name}: ${e.message}`);
+    }
+  }
+  for (const name of Object.keys(layerState.features)) {
+    if (!names.has(name)) {
+      handle.setFeatureLayer(name, null);
+      delete layerState.features[name];
+    }
+  }
+  renderToggles();
+}
+
+// ----- rendering --------------------------------------------------------
+
+const hhmm = (iso) => (iso ? iso.slice(11, 16) : "");
+const hhmmss = (iso) => (iso ? iso.slice(11, 19) : "");
+
+function dayLabel(iso, nowIso) {
+  if (!iso) return "";
+  return iso.slice(0, 10) === nowIso.slice(0, 10) ? "" : `${iso.slice(8, 10)} `;
+}
+
+function countdownText(ms) {
+  const total = Math.max(0, Math.round(ms / 60000));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return h ? `${h} h ${String(m).padStart(2, "0")} min` : `${m} min`;
+}
+
+function workSummary(item) {
+  if (!item) return "";
+  if (item.kind === "station") {
+    const kinds = (item.work ?? []).map((w) => (w.kind === "custom" ? w.label || "custom" : w.kind.toUpperCase()));
+    return kinds.join("+") || "station";
+  }
+  if (item.kind === "mooring") return `mooring ${item.action}`;
+  if (item.kind === "tow") return "tow";
+  if (item.kind === "weather") return "weather";
+  return item.kind;
+}
+
+function renderClock() {
+  const nowIso = live.nowIso();
+  $("clock").textContent = `${hhmmss(nowIso)} UTC`;
+  const age = live.ageS();
+  const ageEl = $("age");
+  if (age == null) {
+    ageEl.textContent = live.feed ? `waiting for ${live.feed.label}` : "no position feed";
+    ageEl.className = "age dim";
+  } else {
+    ageEl.textContent = live.stale() ? `last fix ${formatAge(age)} ago` : `fix ${formatAge(age)} ago`;
+    ageEl.className = live.stale() ? "age stale" : "age dim";
+  }
+  const proj = live.projection;
+  if (proj?.state === "transit" && proj.eta && !live.stale()) {
+    $("countdown").textContent = countdownText(Date.parse(proj.eta) - live.now().getTime());
+  } else if (proj?.state === "transit" && !proj.eta && proj.target_id) {
+    const row = proj.rows.find((r) => r.item_id === proj.target_id);
+    if (row?.kind === "port") $("countdown").textContent = countdownText(Date.parse(row.depart) - live.now().getTime());
+  }
+}
+
+let depthText = "";
+let depthLookupAt = 0;
+async function refreshDepth() {
+  const rec = live.record;
+  if (!rec) return;
+  if (rec.depth_m != null) {
+    depthText = `${Math.round(rec.depth_m)} m`;
+    return;
+  }
+  const t = Date.now();
+  if (t - depthLookupAt < 30000) return;
+  depthLookupAt = t;
+  try {
+    const d = await api.depth(rec.lat, rec.lon);
+    depthText = d.depth == null ? "" : `${Math.round(d.depth)} m (${d.grid})`;
+  } catch (e) {
+    depthText = "";
+  }
+}
+
+function render() {
+  const nowIso = live.nowIso();
+  const rec = live.record;
+  const proj = live.projection;
+  const items = new Map((plan?.items ?? []).map((it) => [it.id, it]));
+
+  // position block
+  if (rec) {
+    $("pos").textContent = `${formatLat(rec.lat, prefs.coords)}\n${formatLon(rec.lon, prefs.coords)}`;
+    const parts = [];
+    if (rec.sog_kn != null) parts.push(`${rec.sog_kn.toFixed(1)} kn`);
+    if (rec.heading != null) parts.push(`hdg ${Math.round(rec.heading)}°`);
+    else if (rec.cog != null) parts.push(`cog ${Math.round(rec.cog)}°`);
+    if (depthText) parts.push(depthText);
+    $("motion").textContent = parts.join(" · ") || "–";
+  } else {
+    $("pos").textContent = "–";
+    $("motion").textContent = "–";
+  }
+
+  // next block
+  const target = proj?.target_id ? items.get(proj.target_id) : null;
+  const cd = $("countdown");
+  cd.className = "big";
+  if (!proj || proj.error) {
+    $("next").textContent = "Next";
+    cd.textContent = proj?.error ? "plan cannot be scheduled" : "–";
+    $("eta").textContent = proj?.error ?? "";
+  } else if (proj.state === "done" || !target) {
+    $("next").textContent = "Next";
+    cd.textContent = "plan complete";
+    $("eta").textContent = "";
+  } else {
+    $("next").textContent = `Next: ${target.name} · ${workSummary(target)}`;
+    const row = proj.rows.find((r) => r.item_id === target.id);
+    if (proj.state === "transit" && target.kind === "port" && row && !proj.eta) {
+      // the first port: count down to its departure
+      $("next").textContent = `Next: leave ${target.name}`;
+      cd.textContent = countdownText(Date.parse(row.depart) - live.now().getTime());
+      $("eta").textContent = `departure ${hhmm(row.depart)} UTC`;
+    } else if (proj.state === "transit") {
+      if (proj.eta && rec && !live.stale()) {
+        cd.textContent = countdownText(Date.parse(proj.eta) - live.now().getTime());
+        const dist = proj.distance_nm == null ? "" : ` · ${proj.distance_nm.toFixed(1)} nm to go`;
+        $("eta").textContent = `ETA ${hhmm(proj.eta)} UTC${dist}`;
+      } else if (proj.eta && live.stale()) {
+        cd.textContent = countdownText(Date.parse(proj.eta) - live.now().getTime());
+        $("eta").textContent = `ETA ${hhmm(proj.eta)} UTC from the last fix`;
+      } else {
+        cd.textContent = row ? `planned ${hhmm(row.arrive)}` : "–";
+        $("eta").textContent = "no position: planned times";
+      }
+    } else if (proj.state === "on_station") {
+      cd.className = "big inferred";
+      cd.textContent = `on station since ${hhmm(proj.inferred_arrived)} (inferred)`;
+      $("eta").textContent = row ? `departure ${hhmm(row.depart)} UTC` : "";
+    } else if (proj.state === "arrived") {
+      cd.className = "big inferred";
+      cd.textContent = `arrived ${hhmm(row?.arrive)}`;
+      $("eta").textContent = row ? `departure ${hhmm(row.depart)} UTC` : "";
+    }
+  }
+
+  // rows
+  const table = $("rows");
+  table.replaceChildren();
+  for (const r of proj?.rows ?? []) {
+    const item = items.get(r.item_id);
+    const tr = document.createElement("tr");
+    tr.dataset.id = r.item_id;
+    const done = r.frozen || r.inferred_departed;
+    if (r.item_id === proj.target_id) tr.className = "cur";
+    else if (done) tr.className = "done";
+    const name = document.createElement("td");
+    name.textContent = r.name;
+    const work = document.createElement("td");
+    work.textContent = workSummary(item);
+    const time = document.createElement("td");
+    time.className = "time";
+    time.textContent = `${dayLabel(r.arrive, nowIso)}${hhmm(r.arrive)}`;
+    const extra = document.createElement("td");
+    if (done && r.inferred_departed) {
+      extra.className = "inf";
+      extra.textContent = `left ${hhmm(r.depart)} (inferred)`;
+    } else if (done) {
+      extra.className = "inf";
+      extra.textContent = `left ${hhmm(r.depart)}`;
+    } else if (r.delta_hours > 0.05) {
+      extra.className = "late";
+      extra.textContent = `+${countdownText(r.delta_hours * 3600000)}`;
+    }
+    tr.append(name, work, time, extra);
+    table.append(tr);
+  }
+  const endEl = $("end");
+  if (proj?.end) {
+    const m = proj.margin_hours;
+    const margin = m == null ? "" : ` · margin ${m >= 0 ? "+" : "−"}${countdownText(Math.abs(m) * 3600000)}`;
+    endEl.textContent = `end ${dayLabel(proj.end, nowIso)}${hhmm(proj.end)} UTC${margin}`;
+    endEl.className = m != null && m < 0 ? "late" : "dim";
+  } else {
+    endEl.textContent = "";
+  }
+
+  // foot
+  const meta = plan?.meta;
+  $("version").textContent = meta
+    ? `plan v${meta.version} · saved ${meta.saved_at.slice(0, 16).replace("T", " ")} by ${meta.author}`
+    : "plan v?";
+
+  // map: the saved plan drawn with the projection's done flags, the target highlighted
+  if (plan) {
+    const drawResult = proj && !proj.error ? { rows: proj.rows, violations: result?.violations ?? [] } : result;
+    handle.setPlan(plan, drawResult, new Set(proj?.target_id ? [proj.target_id] : []));
+  }
+  renderClock();
+  $("follow").classList.toggle("on", live.follow);
+  document.dispatchEvent(new CustomEvent("modcruise:render"));
+}
+
+function chip(label, on, onClick, title) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  if (on) b.className = "on";
+  if (title) b.title = title;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function renderToggles() {
+  const layers = $("layers");
+  layers.replaceChildren(
+    chip("track", layerState.track, () => {
+      layerState.track = !layerState.track;
+      handle.setLayerVisible("track", layerState.track);
+      renderToggles();
+    }),
+    chip("contours", layerState.contours, () => {
+      layerState.contours = !layerState.contours;
+      handle.setLayerVisible("contours", layerState.contours);
+      renderToggles();
+    }),
+  );
+  for (const [name, on] of Object.entries(layerState.features)) {
+    layers.append(
+      chip(name, on, () => {
+        layerState.features[name] = !on;
+        handle.setLayerVisible(`feat-${name}`, !on);
+        renderToggles();
+      }),
+    );
+  }
+  const view = $("view");
+  const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  view.replaceChildren(
+    chip("column", prefs.layout === "column", () => setLayout("column")),
+    chip("strip", prefs.layout === "strip", () => setLayout("strip")),
+    chip("dark", theme === "dark", () => setTheme("dark")),
+    chip("light", theme === "light", () => setTheme("light")),
+    chip("dm", prefs.coords === "dm", () => setCoords("dm")),
+    chip("decimal", prefs.coords === "decimal", () => setCoords("decimal")),
+  );
+}
+
+function setLayout(layout) {
+  prefs.layout = layout;
+  setPref("layout", layout);
+  document.documentElement.dataset.layout = layout;
+  renderToggles();
+  setTimeout(() => handle.map.resize(), 50);
+}
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  try {
+    localStorage.setItem("modcruise:theme", theme);
+  } catch (e) {
+    // private window
+  }
+  renderToggles();
+}
+function setCoords(fmt) {
+  prefs.coords = fmt;
+  setPref("coords", fmt);
+  renderToggles();
+  render();
+}
+
+$("follow").addEventListener("click", () => {
+  live.setFollow(!live.follow);
+  setPref("follow", live.follow ? "1" : "0");
+  if (live.follow && live.record) handle.map.easeTo({ center: [live.record.lon, live.record.lat] });
+  render();
+});
+$("fit").addEventListener("click", () => handle.fitAll(plan, live.record));
+handle.map.on("dragstart", () => {
+  setPref("follow", "0");
+  $("follow").classList.remove("on");
+});
+
+// ----- boot -------------------------------------------------------------
+
+attachLive(handle, live, { banner: $("live-banner") });
+live.on("position", () => {
+  refreshDepth().then(render);
+});
+live.on("projection", render);
+live.on("stale", render);
+setInterval(() => {
+  live.tick();
+  renderClock();
+}, 1000);
+
+await loadPlan();
+await loadLayers();
+live.applySnapshot(await api.live());
+if (!live.record) handle.fitAll(plan, null);
+api.events({
+  version: () => loadPlan(),
+  position: (ev) => live.applyPosition(ev),
+  projection: (ev) => live.applyProjection(ev),
+  layers: () => loadLayers(),
+});
+renderToggles();
+render();

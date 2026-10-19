@@ -329,6 +329,7 @@ export function createMap(container, manifest, options = {}) {
 
   const contourLayers = ["contours", "contour-labels"];
   let contoursVisible = true;
+  const featureVisible = {}; // visibility of features layers by source name, kept across reloads
 
   function addContours() {
     const url = demSource.contourProtocolUrl({
@@ -571,7 +572,35 @@ export function createMap(container, manifest, options = {}) {
         ship: ["ship-icon", "ship-label"],
       };
       if (name === "contours") contoursVisible = visible;
-      for (const id of groups[name] ?? [name]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v);
+      const ids = name.startsWith("feat-") ? [`${name}-fill`, `${name}-line`, `${name}-points`, `${name}-labels`] : (groups[name] ?? [name]);
+      if (name.startsWith("feat-")) featureVisible[name] = visible;
+      for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v);
+    },
+    // A features layer from the layers directory, drawn as one source with fill, line,
+    // point, and label layers created on first use. null removes it.
+    setFeatureLayer(name, fc, { color = "#7aa7d9" } = {}) {
+      const src = `feat-${name}`;
+      const apply = () => {
+        const ids = [`${src}-fill`, `${src}-line`, `${src}-points`, `${src}-labels`];
+        if (!fc) {
+          for (const id of ids) if (map.getLayer(id)) map.removeLayer(id);
+          if (map.getSource(src)) map.removeSource(src);
+          return;
+        }
+        if (!map.getSource(src)) {
+          map.addSource(src, { type: "geojson", data: fc });
+          const before = map.getLayer("lines") ? "lines" : undefined;
+          const vis = featureVisible[src] === false ? "none" : "visible";
+          map.addLayer({ id: ids[0], type: "fill", source: src, filter: ["==", ["geometry-type"], "Polygon"], layout: { visibility: vis }, paint: { "fill-color": color, "fill-opacity": 0.15 } }, before);
+          map.addLayer({ id: ids[1], type: "line", source: src, filter: ["any", ["==", ["geometry-type"], "LineString"], ["==", ["geometry-type"], "Polygon"]], layout: { visibility: vis }, paint: { "line-color": color, "line-width": 1.5, "line-dasharray": [3, 2] } }, before);
+          map.addLayer({ id: ids[2], type: "circle", source: src, filter: ["==", ["geometry-type"], "Point"], layout: { visibility: vis }, paint: { "circle-radius": 4, "circle-color": color } }, before);
+          map.addLayer({ id: ids[3], type: "symbol", source: src, filter: ["has", "label"], layout: { visibility: vis, "text-field": ["get", "label"], "text-font": FONT, "text-size": 11, "text-offset": [0, 1.1], "text-anchor": "top" }, paint: { "text-color": color, "text-halo-color": "#000", "text-halo-width": 1 } }, before);
+        } else {
+          map.getSource(src).setData(fc);
+        }
+      };
+      if (styleReady) apply();
+      else map.once("load", apply);
     },
     // Draw the plan's items, the route through the compute rows, and the active zones.
     setPlan(plan, result, selection = new Set()) {

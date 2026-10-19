@@ -17,8 +17,12 @@ def iso(t: datetime | None) -> str | None:
 
 
 def row_dict(r: ScheduleRow) -> dict:
+    """A plain JSON-ready dict: ISO times, positions as ``{lat, lon}`` dicts."""
     d = asdict(r)
     d["arrive"], d["depart"] = iso(r.arrive), iso(r.depart)
+    for key in ("arrive_position", "depart_position"):
+        pos = getattr(r, key)
+        d[key] = None if pos is None else pos.model_dump()
     return d
 
 

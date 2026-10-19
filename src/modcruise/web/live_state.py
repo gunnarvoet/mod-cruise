@@ -151,6 +151,7 @@ class LiveState:
         """Take one fix: log it, move the cursor, recompute when the cursor changed, publish."""
         if self.record is not None and rec.time <= self.record.time:
             return
+        first = self.record is None  # the startup projection ran without a fix
         self.record, self.received_at = rec, received_at
         if isinstance(self.clock, ReplayClock):
             self.clock.set(rec.time, received_at)
@@ -159,7 +160,7 @@ class LiveState:
             append_record(self.track_dir, rec)
             self._last_logged = rec.time
         changed = self.plan is not None and self.cursor.update(self.plan, rec, self.clock.now())
-        if changed:
+        if changed or first:
             self.recompute()
         self._publish("position", self.position_payload())
 
