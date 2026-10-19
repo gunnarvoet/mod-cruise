@@ -3,3 +3,14 @@ import modcruise
 
 def test_package_has_version():
     assert modcruise.__version__ == "0.1.0"
+
+
+def test_public_api():
+    from modcruise import (  # noqa: F401
+        Bathymetry,
+        Cruise,
+        Plan,
+        check_zones,
+        compute_schedule,
+        plan_of_day,
+    )
