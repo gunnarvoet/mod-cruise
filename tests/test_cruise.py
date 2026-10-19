@@ -1,0 +1,105 @@
+from datetime import UTC, datetime
+
+import pytest
+
+from modcruise import models as m
+from modcruise.cruise import Cruise, StaleVersionError
+
+CFG = m.CruiseConfig(
+    name="Test",
+    ship="RRS Discovery",
+    cruise_id="DY999",
+    allowed_end=datetime(2027, 3, 14, 18, tzinfo=UTC),
+)
+
+
+def _items():
+    return [
+        m.Port(
+            id="p0",
+            name="P",
+            position=m.Position(lat=0, lon=0),
+            depart=datetime(2027, 3, 1, 8, tzinfo=UTC),
+        ),
+        m.Station(
+            id="s01",
+            name="S01",
+            position=m.Position(lat=1, lon=0),
+            depth=1010,
+            work=[m.WorkBlock(kind="ctd")],
+        ),
+        m.Port(id="p1", name="P", position=m.Position(lat=0, lon=0)),
+    ]
+
+
+def test_init_creates_layout_and_version_one(tmp_path):
+    c = Cruise.init(tmp_path / "c", CFG)
+    for d in ["plan", "layers", "track", "assets", "basemap"]:
+        assert (tmp_path / "c" / d).is_dir()
+    assert (tmp_path / "c" / "cruise.toml").exists()
+    assert (tmp_path / "c" / "params.toml").exists()
+    assert [v.version for v in c.versions()] == [1]
+    assert c.plan.items == []
+
+
+def test_open_reads_config_and_params(tmp_path):
+    Cruise.init(tmp_path / "c", CFG, m.Params(transit_speed_kn=11.0))
+    c = Cruise.open(tmp_path / "c")
+    assert c.config.cruise_id == "DY999"
+    assert c.params.transit_speed_kn == 11.0
+
+
+def test_open_missing_raises(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        Cruise.open(tmp_path / "nope")
+
+
+def test_save_increments_version(tmp_path):
+    c = Cruise.init(tmp_path / "c", CFG)
+    p = c.plan.model_copy(update={"items": _items()})
+    saved = c.save(p, author="gv", message="add S01")
+    assert saved.meta.version == 2
+    assert (tmp_path / "c" / "plan" / "v0002.json").exists()
+    assert (tmp_path / "c" / "plan" / "current").read_text().strip() == "v0002"
+    assert c.plan.item("s01").name == "S01"
+
+
+def test_save_stale_version_raises(tmp_path):
+    c = Cruise.init(tmp_path / "c", CFG)
+    v1 = c.plan
+    c.save(v1.model_copy(update={"items": _items()}), author="gv", message="first")
+    with pytest.raises(StaleVersionError):
+        c.save(v1, author="gv", message="from stale copy")
+
+
+def test_save_stale_with_force(tmp_path):
+    c = Cruise.init(tmp_path / "c", CFG)
+    v1 = c.plan
+    c.save(v1.model_copy(update={"items": _items()}), author="gv", message="first")
+    assert c.save(v1, author="gv", message="forced", force=True).meta.version == 3
+
+
+def test_params_snapshot_in_plan(tmp_path):
+    c = Cruise.init(tmp_path / "c", CFG, m.Params(transit_speed_kn=11.0))
+    assert c.plan.params.transit_speed_kn == 11.0
+
+
+def test_restore_carries_actual_times(tmp_path):
+    c = Cruise.init(tmp_path / "c", CFG)
+    c.save(c.plan.model_copy(update={"items": _items()}), author="gv", message="v2")
+    items = _items()
+    items[1] = items[1].model_copy(
+        update={"actual": m.Actual(arrived=datetime(2027, 3, 1, 14, tzinfo=UTC))}
+    )
+    c.save(c.plan.model_copy(update={"items": items}), author="gv", message="v3 with actual")
+    restored = c.restore(2, author="gv", message="back to v2")
+    assert restored.meta.version == 4
+    assert restored.item("s01").actual.arrived == datetime(2027, 3, 1, 14, tzinfo=UTC)
+
+
+def test_schedule_uses_config_end(tmp_path):
+    c = Cruise.init(tmp_path / "c", CFG)
+    c.save(c.plan.model_copy(update={"items": _items()}), author="gv", message="v2")
+    s = c.schedule()
+    assert s.allowed_end == CFG.allowed_end
+    assert s.margin_hours > 0

@@ -1,0 +1,191 @@
+"""The cruise directory: configuration, parameters, and plan versions.
+
+Layout::
+
+    cruise-dir/
+      cruise.toml      CruiseConfig
+      params.toml      Params as first written; every plan version snapshots its own
+      plan/vNNNN.json  immutable plan versions
+      plan/current     name of the current version
+      layers/ track/ assets/ basemap/
+"""
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+from modcruise.bathymetry import Bathymetry, fill_depths
+from modcruise.models import (
+    CruiseConfig,
+    Params,
+    Plan,
+    PlanMeta,
+    load_config,
+    load_params,
+)
+from modcruise.schedule import Schedule, compute_schedule
+from modcruise.zones import Violation, check_zones
+
+SUBDIRS = ("plan", "layers", "track", "assets", "basemap")
+
+
+class StaleVersionError(Exception):
+    """The plan being saved was loaded from a version that is no longer current."""
+
+
+def _toml_value(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int | float):
+        return repr(v)
+    if isinstance(v, datetime):
+        return v.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if isinstance(v, str):
+        escaped = v.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    raise TypeError(f"cannot write {type(v).__name__} to TOML")
+
+
+def _write_toml(data: dict, path: Path) -> None:
+    """Write a flat or one-level nested dict as TOML. ``None`` values are skipped."""
+    lines: list[str] = []
+    tables: list[tuple[str, dict]] = []
+    for k, v in data.items():
+        if v is None:
+            continue
+        if isinstance(v, dict):
+            tables.append((k, v))
+        else:
+            lines.append(f"{k} = {_toml_value(v)}")
+    for name, table in tables:
+        lines.append("")
+        lines.append(f"[{name}]")
+        for k, v in table.items():
+            if v is not None:
+                lines.append(f"{k} = {_toml_value(v)}")
+    path.write_text("\n".join(lines) + "\n")
+
+
+class Cruise:
+    """A cruise directory with versioned plans.
+
+    Examples
+    --------
+    >>> c = Cruise.open(Path("DY999/"))  # doctest: +SKIP
+    >>> s = c.schedule()  # doctest: +SKIP
+    >>> c.save(plan, author="gv", message="moved S03")  # doctest: +SKIP
+    """
+
+    def __init__(self, path: Path, config: CruiseConfig, params: Params) -> None:
+        self.path = Path(path)
+        self.config = config
+        self.params = params
+
+    @classmethod
+    def init(cls, path: Path, config: CruiseConfig, params: Params | None = None) -> "Cruise":
+        """Create the directory layout, write config and params, save an empty plan as v1."""
+        path = Path(path)
+        params = Params() if params is None else params
+        for d in SUBDIRS:
+            (path / d).mkdir(parents=True, exist_ok=True)
+        _write_toml(config.model_dump(), path / "cruise.toml")
+        _write_toml(params.model_dump(), path / "params.toml")
+        c = cls(path, config, params)
+        c.save(Plan(params=params), author="init", message="empty plan")
+        return c
+
+    @classmethod
+    def open(cls, path: Path) -> "Cruise":
+        """Open an existing cruise directory."""
+        path = Path(path)
+        cfg = path / "cruise.toml"
+        if not cfg.exists():
+            raise FileNotFoundError(f"{cfg} not found")
+        return cls(path, load_config(cfg), load_params(path / "params.toml"))
+
+    # versions -------------------------------------------------------------
+
+    @property
+    def _plan_dir(self) -> Path:
+        return self.path / "plan"
+
+    def _version_path(self, version: int) -> Path:
+        return self._plan_dir / f"v{version:04d}.json"
+
+    def _current_version(self) -> int | None:
+        f = self._plan_dir / "current"
+        if not f.exists():
+            return None
+        return int(f.read_text().strip()[1:])
+
+    def versions(self) -> list[PlanMeta]:
+        """Metadata of every saved version, ascending."""
+        out = []
+        for p in sorted(self._plan_dir.glob("v*.json")):
+            meta = Plan.from_json(p.read_text()).meta
+            if meta is not None:
+                out.append(meta)
+        return out
+
+    def load(self, version: int) -> Plan:
+        """Load one version."""
+        return Plan.from_json(self._version_path(version).read_text())
+
+    @property
+    def plan(self) -> Plan:
+        """The current version."""
+        cur = self._current_version()
+        if cur is None:
+            raise FileNotFoundError(f"{self._plan_dir / 'current'} not found")
+        return self.load(cur)
+
+    def save(self, plan: Plan, author: str, message: str, force: bool = False) -> Plan:
+        """Write the plan as a new version and make it current.
+
+        Raises
+        ------
+        StaleVersionError
+            If ``plan.meta.version`` is not the current version and ``force`` is false.
+        """
+        cur = self._current_version()
+        if plan.meta is not None and cur is not None and plan.meta.version != cur and not force:
+            raise StaleVersionError(
+                f"plan is from version {plan.meta.version}, current is {cur}; "
+                "reload or save with force=True"
+            )
+        n = 1 if cur is None else cur + 1
+        meta = PlanMeta(version=n, author=author, saved_at=datetime.now(UTC), message=message)
+        saved = plan.model_copy(update={"meta": meta})
+        self._version_path(n).write_text(saved.to_json())
+        (self._plan_dir / "current").write_text(f"v{n:04d}\n")
+        return saved
+
+    def restore(self, version: int, author: str, message: str) -> Plan:
+        """Save an old version as a new one, keeping the current actual times."""
+        old = self.load(version)
+        current = self.plan
+        actuals = {it.id: it.actual for it in current.items}
+        items = [
+            it.model_copy(update={"actual": actuals[it.id]}) if it.id in actuals else it
+            for it in old.items
+        ]
+        restored = old.model_copy(update={"items": items, "meta": current.meta})
+        return self.save(restored, author=author, message=message)
+
+    # computations ---------------------------------------------------------
+
+    def schedule(self, plan: Plan | None = None) -> Schedule:
+        """Schedule the current (or given) plan with the cruise's end and offset."""
+        plan = self.plan if plan is None else plan
+        return compute_schedule(
+            plan,
+            allowed_end=self.config.allowed_end,
+            utc_offset_hours=self.config.utc_offset_hours,
+        )
+
+    def check(self, plan: Plan | None = None) -> list[Violation]:
+        """Zone violations of the current (or given) plan."""
+        return check_zones(self.plan if plan is None else plan)
+
+    def fill_depths(self, bathy: Bathymetry, plan: Plan | None = None) -> Plan:
+        """Fill grid depths into the current (or given) plan. Does not save."""
+        return fill_depths(self.plan if plan is None else plan, bathy)
