@@ -1,17 +1,19 @@
-"""The editor server.
+"""The editor and ship server.
 
 ``create_app(cruise_dir)`` builds a FastAPI application over one cruise
-directory. Solo mode only: a ``mode = "ship"`` configuration starts in solo
-mode with a warning.
+directory. In ship mode the lifespan starts the position feed and the ship
+page is served at the root; in solo mode the editor is.
 """
 
+import asyncio
+import contextlib
 import json
 import sys
 import tempfile
 import tomllib
 import xml.etree.ElementTree as ET
 from dataclasses import asdict
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -22,15 +24,17 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from sse_starlette import EventSourceResponse
 
-from modcruise import export, geo, importer
+from modcruise import export, geo, importer, track
 from modcruise.basemap import colormap_stops
 from modcruise.bathymetry import Bathymetry
 from modcruise.cruise import Cruise, StaleVersionError, _write_toml
+from modcruise.feed import make_feed
 from modcruise.models import Plan
 from modcruise.pod import plan_of_day
 from modcruise.schedule import ScheduleError
 from modcruise.web.compute import compute_response, iso
-from modcruise.web.events import watch_current
+from modcruise.web.events import watch_current, watch_layers
+from modcruise.web.live_state import LiveState, ReplayClock, WallClock
 
 STATIC_DIR = Path(__file__).parent / "static"
 AUTHOR = "editor"
@@ -93,20 +97,61 @@ def _plan_dict(plan: Plan) -> dict:
     return plan.model_dump(mode="json")
 
 
+def _page(name: str) -> FileResponse:
+    path = STATIC_DIR / name
+    if not path.is_file():
+        raise HTTPException(404, f"{name} not found")
+    return FileResponse(path)
+
+
 def create_app(cruise_dir: Path) -> FastAPI:
     """Build the application for one cruise directory."""
     cruise = Cruise.open(Path(cruise_dir))
-    if cruise.config.mode == "ship":
-        print("warning: ship mode not available, running solo", file=sys.stderr)
+    ship_mode = cruise.config.mode == "ship"
     bathy = _open_bathymetry(cruise)
+    feed_config = cruise.config.feed if ship_mode else None
+    clock = (
+        ReplayClock() if feed_config is not None and feed_config.kind == "replay" else WallClock()
+    )
+    feed = None if feed_config is None else make_feed(feed_config, cruise.path)
+    live = LiveState(cruise, cruise.config.projection, feed_config, clock, feed)
 
-    app = FastAPI(title="modcruise", docs_url=None, redoc_url=None)
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        task = asyncio.create_task(live.run())
+        try:
+            yield
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+
+    app = FastAPI(title="modcruise", docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.cruise = cruise
     app.state.bathy = bathy
+    app.state.live = live
 
     @app.get("/")
     def index():
-        return FileResponse(STATIC_DIR / "index.html")
+        return _page("ship.html" if ship_mode else "index.html")
+
+    @app.get("/edit")
+    def edit_page():
+        return _page("index.html")
+
+    @app.get("/ship")
+    def ship_page():
+        return _page("ship.html")
+
+    @app.get("/api/live")
+    def get_live():
+        return live.snapshot()
+
+    @app.get("/api/track")
+    def get_track(since: datetime | None = None):
+        if since is not None and since.tzinfo is None:
+            since = since.replace(tzinfo=UTC)
+        return track.to_geojson(track.read_all(cruise.path / "track", since=since))
 
     @app.get("/basemap/manifest.json")
     def manifest_json():
@@ -151,14 +196,17 @@ def create_app(cruise_dir: Path) -> FastAPI:
             )
         except ValidationError as e:
             raise HTTPException(422, str(e)) from None
+        live.on_plan_changed()
         return _plan_dict(saved)
 
     @app.post("/api/plan/restore")
     def restore(body: RestoreBody):
         try:
-            return _plan_dict(cruise.restore(body.version, author=AUTHOR, message=body.message))
+            restored = cruise.restore(body.version, author=AUTHOR, message=body.message)
         except FileNotFoundError:
             raise HTTPException(404, f"no version {body.version}") from None
+        live.on_plan_changed()
+        return _plan_dict(restored)
 
     def _lookup(lat: float, lon: float) -> dict:
         hit = None if bathy is None else bathy.lookup(lat, lon)
@@ -322,8 +370,35 @@ def create_app(cruise_dir: Path) -> FastAPI:
     @app.get("/api/events")
     async def events():
         async def gen():
-            async for data in watch_current(cruise.path / "plan"):
-                yield {"event": "version", "data": json.dumps(data)}
+            queue = live.subscribe()
+
+            async def versions():
+                first = True
+                async for data in watch_current(cruise.path / "plan"):
+                    if not first:
+                        live.on_plan_changed()
+                    first = False
+                    queue.put_nowait({"event": "version", "data": data})
+
+            async def layers():
+                async for _ in watch_layers(layers_dir):
+                    queue.put_nowait({"event": "layers", "data": list_layers()})
+
+            tasks = [asyncio.create_task(versions()), asyncio.create_task(layers())]
+            last_position = 0.0
+            try:
+                while True:
+                    ev = await queue.get()
+                    if ev["event"] == "position":
+                        wall = asyncio.get_running_loop().time()
+                        if wall - last_position < 1.0:
+                            continue
+                        last_position = wall
+                    yield {"event": ev["event"], "data": json.dumps(ev["data"])}
+            finally:
+                live.unsubscribe(queue)
+                for t in tasks:
+                    t.cancel()
 
         return EventSourceResponse(gen())
 

@@ -97,6 +97,33 @@ def test_track_export_writes_netcdf(tmp_path, datadir):
     assert xr.open_dataset(out).sizes["time"] == 2880
 
 
+def test_feed_test_prints_records(ship_cruise_dir, capsys):
+    assert main(["feed", "test", str(ship_cruise_dir), "--seconds", "0.3"]) == 0
+    out = capsys.readouterr().out.strip().splitlines()
+    assert out and out[0].startswith("2025-10-26T09:")
+
+
+def test_serve_banner_ship_mode(ship_cruise_dir):
+    from modcruise.cli import _serve_banner
+    from modcruise.cruise import Cruise
+
+    cfg = Cruise.open(ship_cruise_dir).config
+    lines = _serve_banner(cfg, "127.0.0.1", 8000)
+    assert any(line.startswith("ship mode: replay") for line in lines)
+    assert any("loopback" in line for line in lines)
+    assert not any("loopback" in line for line in _serve_banner(cfg, "0.0.0.0", 8000))
+
+
+def test_serve_banner_warns_about_unused_feed_keys(ship_cruise_dir):
+    from modcruise.cli import _serve_banner
+    from modcruise.cruise import Cruise
+
+    toml = ship_cruise_dir / "cruise.toml"
+    toml.write_text(toml.read_text() + "port = 5000\n")
+    lines = _serve_banner(Cruise.open(ship_cruise_dir).config, "0.0.0.0", 8000)
+    assert any("ignoring [feed] keys for another kind: port" in line for line in lines)
+
+
 def test_pod_header_prints_half_hour_offset(tmp_path, capsys):
     c = Cruise.init(
         tmp_path / "c",

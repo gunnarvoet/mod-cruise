@@ -132,11 +132,13 @@ def test_cli_serve_runs_uvicorn_with_host_and_port(cruise_dir, monkeypatch):
     assert calls["app"].state.cruise.config.cruise_id == "TS01"
 
 
-def test_ship_mode_warns_and_runs_solo(tmp_path, capsys):
+def test_ship_mode_without_feed_runs_with_no_feed(tmp_path):
+    from fastapi.testclient import TestClient
+
     from modcruise import models as m
     from modcruise.cruise import Cruise
     from modcruise.web.app import create_app
 
     Cruise.init(tmp_path / "s", m.CruiseConfig(name="n", ship="s", cruise_id="c", mode="ship"))
-    create_app(tmp_path / "s")
-    assert "solo" in capsys.readouterr().err
+    r = TestClient(create_app(tmp_path / "s")).get("/api/live").json()
+    assert r["feed"] is None and r["record"] is None

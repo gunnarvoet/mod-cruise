@@ -103,6 +103,45 @@ def client(cruise_dir):
     return TestClient(create_app(cruise_dir))
 
 
+@pytest.fixture
+def ship_cruise_dir(cruise_dir, datadir):
+    """The ``cruise_dir`` cruise in ship mode with a fast replay of the DY202 fixture."""
+    toml = cruise_dir / "cruise.toml"
+    text = toml.read_text().replace('mode = "solo"', 'mode = "ship"')
+    text += (
+        "\n[feed]\n"
+        'kind = "replay"\n'
+        f'path = "{datadir / "dy202-day3.csv"}"\n'
+        "speed = 3600\n"
+        'start = "2025-10-26T09:00:00Z"\n'
+    )
+    toml.write_text(text)
+    return cruise_dir
+
+
+@pytest.fixture
+def ship_client(ship_cruise_dir):
+    """A client over the ship-mode cruise without the lifespan (no feed task)."""
+    from fastapi.testclient import TestClient
+
+    from modcruise.web.app import create_app
+
+    return TestClient(create_app(ship_cruise_dir))
+
+
+@pytest.fixture
+def fake_live(ship_cruise_dir):
+    """A ``LiveState`` over the ship cruise with a fake clock and no feed."""
+    from datetime import UTC, datetime
+
+    from modcruise.cruise import Cruise
+    from modcruise.web.live_state import FakeClock, LiveState
+
+    cruise = Cruise.open(ship_cruise_dir)
+    clock = FakeClock(datetime(2027, 3, 1, 10, tzinfo=UTC))  # the fixture plan departs 2027-03-01
+    return LiveState(cruise, cruise.config.projection, cruise.config.feed, clock, feed=None)
+
+
 @pytest.fixture(scope="session")
 def grid_file_global(tmp_path_factory):
     """A 10 degree global grid: elevation -3000 everywhere, land at +100 near (30, 30)."""

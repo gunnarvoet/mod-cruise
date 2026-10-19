@@ -1,6 +1,7 @@
 """The ``modcruise`` command line."""
 
 import argparse
+import contextlib
 import json
 import sys
 from datetime import UTC, date, datetime
@@ -54,6 +55,12 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
     s.add_argument("--open", action="store_true", help="open the editor in the browser")
+
+    s = sub.add_parser("feed", help="the position feed")
+    fsub = s.add_subparsers(dest="feed_command", required=True)
+    f = fsub.add_parser("test", help="run the configured feed and print records")
+    f.add_argument("dir", type=Path)
+    f.add_argument("--seconds", type=float, default=30.0, help="how long to listen")
 
     s = sub.add_parser("track", help="the ship position log")
     tsub = s.add_subparsers(dest="track_command", required=True)
@@ -153,6 +160,24 @@ def _cmd_basemap(a: argparse.Namespace) -> int:
     return 0
 
 
+def _serve_banner(config: CruiseConfig, host: str, port: int) -> list[str]:
+    """The lines ``serve`` prints at start."""
+    from modcruise.web.live_state import feed_label
+
+    url = f"http://{host}:{port}/"
+    if config.mode != "ship":
+        return [f"modcruise editor at {url}"]
+    lines = [f"ship mode: {feed_label(config.feed) or 'no feed'}, bind {host}:{port}"]
+    if host in ("127.0.0.1", "localhost", "::1"):
+        lines.append("warning: host is loopback, nobody else aboard can connect")
+    if config.feed is not None:
+        unused = config.feed.unused_keys(config.feed_keys)
+        if unused:
+            lines.append(f"warning: ignoring [feed] keys for another kind: {', '.join(unused)}")
+    lines.append(f"ship page at {url}, editor at {url}edit")
+    return lines
+
+
 def _cmd_serve(a: argparse.Namespace) -> int:
     import webbrowser
 
@@ -161,11 +186,39 @@ def _cmd_serve(a: argparse.Namespace) -> int:
     from modcruise.web.app import create_app
 
     app = create_app(a.dir)
-    url = f"http://{a.host}:{a.port}/"
-    print(f"modcruise editor at {url}")
+    config = app.state.cruise.config
+    for line in _serve_banner(config, a.host, a.port):
+        print(line, flush=True)
     if a.open:
-        webbrowser.open(url)
+        url = f"http://{a.host}:{a.port}/"
+        webbrowser.open(url + "edit" if config.mode == "ship" else url)
     uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
+    return 0
+
+
+def _cmd_feed(a: argparse.Namespace) -> int:
+    import asyncio
+
+    from modcruise.feed import make_feed
+
+    c = Cruise.open(a.dir)
+    if c.config.feed is None:
+        print("error: no [feed] section in cruise.toml", file=sys.stderr)
+        return 1
+    feed = make_feed(c.config.feed, c.path)
+
+    async def run() -> None:
+        async def consume() -> None:
+            async for r in feed:
+                hdg = "" if r.heading is None else f"{r.heading:.1f}"
+                sog = "" if r.sog_kn is None else f"{r.sog_kn:.1f}"
+                stamp = f"{r.time:%Y-%m-%dT%H:%M:%SZ} {r.lat:.5f} {r.lon:.5f}"
+                print(f"{stamp} {sog:>5} {hdg:>5} {r.source}", flush=True)
+
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(consume(), timeout=a.seconds)
+
+    asyncio.run(run())
     return 0
 
 
@@ -180,6 +233,7 @@ def _cmd_track(a: argparse.Namespace) -> int:
 
 
 _COMMANDS = {
+    "feed": _cmd_feed,
     "track": _cmd_track,
     "basemap": _cmd_basemap,
     "serve": _cmd_serve,
