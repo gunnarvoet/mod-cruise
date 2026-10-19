@@ -17,6 +17,8 @@ from contourpy import LineType, contour_generator
 from modcruise import geo
 from modcruise.models import GridSpec, Mooring, Plan, Station
 
+ISOBATH_MAX_NODES = 1_000_000
+"""Nodes a contour window may hold before it is subsampled, keeping the editor's view fast."""
 LAT_NAMES = ("lat", "latitude", "y")
 LON_NAMES = ("lon", "longitude", "x")
 
@@ -198,6 +200,9 @@ class Bathymetry:
         """
         for g in self._grids:
             i, j, lon_wrapped = self._window(g, west, east, south, north)
+            if i.size * j.size > ISOBATH_MAX_NODES:
+                stride = int(np.ceil(np.sqrt(i.size * j.size / ISOBATH_MAX_NODES)))
+                i, j = i[::stride], j[::stride]
             if i.size < 2 or j.size < 2:
                 continue
             z = g.da.isel({g.lat_name: i, g.lon_name: j}).values.astype(float)

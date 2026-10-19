@@ -107,7 +107,16 @@ export function createMap(container, manifest, options = {}) {
             "hillshade-illumination-direction": 315,
           },
         },
-        { id: "isobath", type: "line", source: "isobath", paint: { "line-color": "#ffd166", "line-width": 2.5 } },
+        {
+          id: "isobath",
+          type: "line",
+          source: "isobath",
+          paint: {
+            "line-color": ["match", ["get", "kind"], "shore", "#ffffff", "#ffd166"],
+            "line-width": ["match", ["get", "kind"], "shore", 1.2, 2.5],
+            "line-opacity": ["match", ["get", "kind"], "shore", 0.7, 1],
+          },
+        },
         {
           id: "zones-fill",
           type: "circle",
@@ -328,18 +337,21 @@ export function createMap(container, manifest, options = {}) {
 
   map.on("load", addContours);
 
-  // Pending source data set before the style loaded is applied on load.
+  // Source data set before the style has loaded is applied on the load event.
+  // `isStyleLoaded()` is false again whenever tiles are loading, so a flag set
+  // once on load decides, never that method.
   const pending = {};
+  let styleReady = false;
   function setData(source, data) {
-    if (!map.isStyleLoaded()) {
+    if (!styleReady) {
       pending[source] = data;
       return;
     }
     const s = map.getSource(source);
     if (s) s.setData(data);
-    else pending[source] = data;
   }
   map.on("load", () => {
+    styleReady = true;
     for (const [source, data] of Object.entries(pending)) map.getSource(source)?.setData(data);
   });
 
@@ -385,11 +397,11 @@ export function createMap(container, manifest, options = {}) {
           [item.end.lon, item.end.lat],
         ];
         lines.push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: coords } });
-        for (const c of coords) lines.push({ type: "Feature", properties: { ...props, label: "" }, geometry: { type: "Point", coordinates: c } });
+        coords.forEach((c, k) => lines.push({ type: "Feature", properties: { ...props, label: "", vertex: k }, geometry: { type: "Point", coordinates: c } }));
       } else if (item.kind === "hazard") {
         const coords = item.points.map((p) => [p.lon, p.lat]);
         if (coords.length > 1) lines.push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: coords } });
-        for (const c of coords) lines.push({ type: "Feature", properties: { ...props, label: coords.length > 1 ? "" : item.name }, geometry: { type: "Point", coordinates: c } });
+        coords.forEach((c, k) => lines.push({ type: "Feature", properties: { ...props, label: coords.length > 1 ? "" : item.name, vertex: k }, geometry: { type: "Point", coordinates: c } }));
       }
     }
     return { points: { type: "FeatureCollection", features: points }, lines: { type: "FeatureCollection", features: lines } };
@@ -468,7 +480,9 @@ export function createMap(container, manifest, options = {}) {
       setData("isobath", fc ?? EMPTY);
     },
     setColormap(stops) {
-      map.setPaintProperty("relief", "color-relief-color", ["interpolate", ["linear"], ["elevation"], ...flatten(stops)]);
+      const apply = () => map.setPaintProperty("relief", "color-relief-color", ["interpolate", ["linear"], ["elevation"], ...flatten(stops)]);
+      if (styleReady) apply();
+      else map.once("load", apply);
     },
     setLayerVisible(name, visible) {
       const v = visible ? "visible" : "none";

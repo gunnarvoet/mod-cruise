@@ -61,6 +61,10 @@ function renderAll() {
   renderVersions($("versions-panel"), cruise, ui, versionHandlers);
   renderActions();
   handle.setPlan(state.plan, ui.result, state.selection);
+  if (ui.flashIds?.length) {
+    for (const id of ui.flashIds) flashRow(id);
+    ui.flashIds = [];
+  }
   document.dispatchEvent(new CustomEvent("modcruise:render"));
 }
 
@@ -211,6 +215,7 @@ export async function moveItemTo(itemId, lat, lon) {
   if (!item?.position) return;
   let d = null;
   if (item.depth_source !== "user" && (item.kind === "station" || item.kind === "mooring")) d = await api.depth(lat, lon);
+  (ui.flashIds ??= []).push(itemId);
   state.apply("move", (p) => {
     const it = p.items.find((x) => x.id === itemId);
     it.position = { lat, lon };
@@ -220,10 +225,10 @@ export async function moveItemTo(itemId, lat, lon) {
       it.depth_source = "grid";
     }
   });
-  flashRow(itemId);
 }
 window.moveItemTo = moveItemTo;
 
+// Flash a schedule row after the next render, so the re-render does not wipe it.
 export function flashRow(id) {
   const tr = document.querySelector(`#schedule tr[data-id="${id}"]`);
   if (tr) {
@@ -394,7 +399,7 @@ handle.on("select", ({ id, extend }) => {
 });
 
 export { state, handle, ui, cruise, api, recompute, renderAll, banner };
-window.editor = { state, handle, ui, cruise, api, renderAll, moveItemTo };
+window.editor = { state, handle, ui, cruise, api, renderAll, moveItemTo, flashRow, banner };
 
 await boot();
 const editing = await import("./editing.js").catch(() => null);

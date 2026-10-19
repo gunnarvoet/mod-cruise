@@ -138,6 +138,16 @@ def test_isobath_lines_at_expected_latitude(grid_file):
     assert lines[0][:, 1] == pytest.approx(2.5, abs=1e-6)
 
 
+def test_isobath_subsamples_a_huge_window(grid_file, monkeypatch):
+    from modcruise import bathymetry
+
+    monkeypatch.setattr(bathymetry, "ISOBATH_MAX_NODES", 16)
+    # 11 by 11 nodes in the window: with a 16-node cap the stride is 3, so 4 by 4 nodes
+    lines = Bathymetry([grid_file]).isobath(1250.0, -5.0, 5.0, -5.0, 5.0)
+    assert lines
+    assert lines[0][:, 1] == pytest.approx(2.5, abs=1e-6)
+
+
 def test_snap_finds_isobath(grid_file):
     b = Bathymetry([grid_file])
     lat, lon = b.snap(2.0, 0.0, 1250.0, 60.0)
