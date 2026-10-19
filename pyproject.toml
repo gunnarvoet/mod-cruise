@@ -13,6 +13,7 @@ dependencies = [
     "xarray",
     "netCDF4",
     "contourpy>=1.4.0",
+    "astral>=3.2",
 ]
 
 [dependency-groups]
