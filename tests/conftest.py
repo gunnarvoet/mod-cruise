@@ -10,6 +10,72 @@ def datadir():
     return Path(__file__).parent / "data"
 
 
+# grid layer files ----------------------------------------------------------
+
+
+def _sst_dataset(lat, lon, extra_depth=False):
+    """SST ``18 + 0.5 * (lat - 30) + 0.1 * step`` over three daily steps, plus an ``ssh``."""
+    time = np.array(
+        ["2026-11-10T06:00", "2026-11-11T06:00", "2026-11-12T06:00"], dtype="datetime64[ns]"
+    )
+    step = np.arange(3)[:, None, None]
+    sst = (18 + 0.5 * (lat[None, :, None] - 30) + 0.1 * step + 0 * lon[None, None, :]).astype(
+        np.float32
+    )
+    dims = ("time", "lat", "lon")
+    coords = {
+        "time": time,
+        "lat": ("lat", lat, {"units": "degrees_north"}),
+        "lon": ("lon", lon, {"units": "degrees_east"}),
+    }
+    if extra_depth:
+        sst = np.stack([sst, sst - 1.0])
+        dims = ("depth", *dims)
+        coords["depth"] = ("depth", np.array([0.0, 10.0]), {"units": "m"})
+    return xr.Dataset(
+        {
+            "sst": (dims, sst, {"long_name": "Sea surface temperature", "units": "degC"}),
+            "ssh": (dims, sst * 0.01, {"long_name": "Sea surface height", "units": "m"}),
+        },
+        coords=coords,
+    )
+
+
+@pytest.fixture(scope="session")
+def sst_file(tmp_path_factory):
+    """A reanalysis-like field with a time axis, coordinates found by their units."""
+    p = tmp_path_factory.mktemp("sst") / "sst.nc"
+    _sst_dataset(np.arange(30, 36.01, 0.5), np.arange(-20, -13.99, 0.5)).to_netcdf(p)
+    return p
+
+
+@pytest.fixture(scope="session")
+def sst_file_360(tmp_path_factory):
+    """The SST field with 0 to 360 longitudes, descending latitude, and a depth axis first."""
+    p = tmp_path_factory.mktemp("sst360") / "sst360.nc"
+    _sst_dataset(
+        np.arange(36, 29.99, -0.5), np.arange(340, 346.01, 0.5), extra_depth=True
+    ).to_netcdf(p)
+    return p
+
+
+@pytest.fixture(scope="session")
+def mb_file(tmp_path_factory):
+    """A multibeam-like grid at 0.001 degrees, found by coordinate name, with a fill value."""
+    p = tmp_path_factory.mktemp("mb") / "mb.nc"
+    lat = np.round(np.arange(32.0, 32.3001, 0.001), 3)
+    lon = np.round(np.arange(-17.0, -16.5999, 0.001), 3)
+    depth = -1500 - 10000 * (lat[:, None] - 32) + 0 * lon[None, :]
+    depth[:20, :] = -9999.0
+    depth[-20:, :] = -9999.0
+    ds = xr.Dataset(
+        {"depth": (("latitude", "longitude"), depth)},
+        coords={"latitude": lat, "longitude": lon},
+    )
+    ds.to_netcdf(p, encoding={"depth": {"_FillValue": -9999.0}})
+    return p
+
+
 def _field(lon, nan_lon):
     lat = np.arange(-5, 6, 1.0)
     z = -1000 - 100 * lat[:, None] + 0 * lon[None, :]

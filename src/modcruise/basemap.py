@@ -20,6 +20,7 @@ from PIL import Image
 from modcruise import geo
 from modcruise.bathymetry import Bathymetry, _Grid
 from modcruise.cruise import Cruise, _write_toml
+from modcruise.grid import Window
 
 TILE = 256
 MAX_LAT = 85.05112878
@@ -96,17 +97,6 @@ def decode_terrain_rgb(rgb: np.ndarray) -> np.ndarray:
 
 
 # grid windows ------------------------------------------------------------
-
-
-@dataclass
-class Window:
-    """Part of a grid in memory: ascending latitude and normalized ascending longitude."""
-
-    lat: np.ndarray
-    lon: np.ndarray
-    z: np.ndarray
-    half_dlat: float
-    half_dlon: float
 
 
 BLOCK_BYTES = 4e8
