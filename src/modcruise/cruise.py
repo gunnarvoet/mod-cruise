@@ -40,7 +40,13 @@ def _toml_value(v) -> str:
     if isinstance(v, datetime):
         return v.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     if isinstance(v, str):
-        escaped = v.replace("\\", "\\\\").replace('"', '\\"')
+        escaped = (
+            v.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+            .replace("\t", "\\t")
+        )
         return f'"{escaped}"'
     raise TypeError(f"cannot write {type(v).__name__} to TOML")
 
@@ -78,6 +84,9 @@ class Cruise:
     def __init__(self, path: Path, config: CruiseConfig, params: Params) -> None:
         self.path = Path(path)
         self.config = config
+        #: Parameters as written to ``params.toml`` at init. Every plan version carries its own
+        #: snapshot in ``Plan.params``, and the schedule uses that snapshot, so editing
+        #: ``params.toml`` after init changes nothing until a plan is saved with new params.
         self.params = params
 
     @classmethod
@@ -165,7 +174,10 @@ class Cruise:
         return saved
 
     def restore(self, version: int, author: str, message: str) -> Plan:
-        """Save an old version as a new one, keeping the current actual times."""
+        """Save an old version as a new one, keeping the current actual times and anchor.
+
+        The anchor is dropped when the restored version has no item with its id.
+        """
         old = self.load(version)
         current = self.plan
         actuals = {it.id: it.actual for it in current.items}
@@ -173,7 +185,10 @@ class Cruise:
             it.model_copy(update={"actual": actuals[it.id]}) if it.id in actuals else it
             for it in old.items
         ]
-        restored = old.model_copy(update={"items": items, "meta": current.meta})
+        anchor = current.anchor
+        if anchor is not None and anchor.item_id not in {it.id for it in items}:
+            anchor = None
+        restored = old.model_copy(update={"items": items, "meta": current.meta, "anchor": anchor})
         return self.save(restored, author=author, message=message)
 
     # computations ---------------------------------------------------------

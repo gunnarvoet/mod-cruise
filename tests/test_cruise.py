@@ -123,3 +123,17 @@ def test_init_existing_cruise_raises(tmp_path):
     with pytest.raises(FileExistsError):
         Cruise.init(tmp_path / "c", CFG)
     assert Cruise.open(tmp_path / "c").params.transit_speed_kn == 11.0
+
+
+def test_restore_carries_anchor(tmp_path):
+    c = Cruise.init(tmp_path / "c", CFG)
+    c.save(c.plan.model_copy(update={"items": _items()}), author="gv", message="v2")
+    anchor = m.Anchor(item_id="s01", depart=datetime(2027, 3, 1, 15, tzinfo=UTC))
+    c.save(c.plan.model_copy(update={"anchor": anchor}), author="gv", message="v3 anchored")
+    assert c.restore(2, author="gv", message="back").anchor == anchor
+
+
+def test_config_with_newline_in_name_round_trips(tmp_path):
+    cfg = CFG.model_copy(update={"name": 'Line one\nline two\t"quoted"'})
+    Cruise.init(tmp_path / "c", cfg)
+    assert Cruise.open(tmp_path / "c").config.name == cfg.name

@@ -75,3 +75,36 @@ def test_versions_lists_two(tmp_path, capsys):
 def test_missing_dir_returns_one(tmp_path, capsys):
     assert main(["schedule", str(tmp_path / "nope")]) == 1
     assert "cruise.toml" in capsys.readouterr().err
+
+
+def test_corrupt_plan_file_returns_one(tmp_path, capsys):
+    c = _seed(tmp_path / "c")
+    (tmp_path / "c" / "plan" / "v0002.json").write_text('{"format_version": 1, "items": 5}')
+    assert main(["schedule", str(tmp_path / "c")]) == 1
+    assert "error" in capsys.readouterr().err
+    assert c is not None
+
+
+def test_pod_header_prints_half_hour_offset(tmp_path, capsys):
+    c = Cruise.init(
+        tmp_path / "c",
+        m.CruiseConfig(name="T", ship="S", cruise_id="X", utc_offset_hours=-9.5),
+    )
+    c.save(
+        c.plan.model_copy(
+            update={
+                "items": [
+                    m.Port(
+                        id="p0",
+                        name="P",
+                        position=m.Position(lat=0, lon=0),
+                        depart=datetime(2027, 3, 1, 8, tzinfo=UTC),
+                    )
+                ]
+            }
+        ),
+        author="gv",
+        message="seed",
+    )
+    assert main(["pod", str(tmp_path / "c"), "--day", "2027-03-01"]) == 0
+    assert "UTC-9.5 h" in capsys.readouterr().out

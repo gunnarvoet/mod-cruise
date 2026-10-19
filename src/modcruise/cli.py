@@ -6,6 +6,8 @@ import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from modcruise import export
 from modcruise.cruise import Cruise, StaleVersionError
 from modcruise.models import CruiseConfig
@@ -107,7 +109,7 @@ def _cmd_pod(a: argparse.Namespace) -> int:
     print(
         f"Plan of the day {a.day.isoformat()}  {c.config.ship}  {c.config.cruise_id}  "
         f"plan v{plan.meta.version if plan.meta else '?'}  times UTC  "
-        f"local = UTC{c.config.utc_offset_hours:+.0f} h"
+        f"local = UTC{c.config.utc_offset_hours:+g} h"
     )
     print(f"{'time':16} {'item':12} {'work':28} {'lat':14} {'lon':15} {'depth':8} {'dur_h':>6}")
     for r in rows:
@@ -140,7 +142,13 @@ def main(argv: list[str] | None = None) -> int:
     a = _parser().parse_args(argv)
     try:
         return _COMMANDS[a.command](a)
-    except (ScheduleError, StaleVersionError, FileNotFoundError, FileExistsError) as e:
+    except (
+        ScheduleError,
+        StaleVersionError,
+        FileNotFoundError,
+        FileExistsError,
+        ValidationError,
+    ) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 
