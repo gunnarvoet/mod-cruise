@@ -1,0 +1,92 @@
+/* Grid layer rows (colorbar, steppers) and the cursor readout, shared by both pages. */
+
+.grid-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.grid-row {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 6px;
+  align-items: start;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.grid-row input[type="checkbox"] {
+  margin: 2px 0 0;
+}
+
+.grid-title {
+  color: var(--fg);
+}
+
+.grid-dim {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.grid-error {
+  white-space: normal;
+  word-break: break-word;
+}
+
+.cbar {
+  height: 8px;
+  border-radius: 2px;
+  margin: 4px 0 2px;
+}
+
+.ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+.step button {
+  border: 1px solid var(--input-border);
+  background: var(--input-bg);
+  color: var(--muted);
+  border-radius: 3px;
+  padding: 0 5px;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.step .t {
+  color: var(--fg);
+}
+
+.grid-readout {
+  position: absolute;
+  z-index: 5;
+  background: rgba(0, 0, 0, 0.75);
+  color: #eee;
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: 3px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* The strip layout caps the status height, so stacked rows scroll inside their block. */
+html[data-layout="strip"] #status .block.toggles {
+  overflow-y: auto;
+}

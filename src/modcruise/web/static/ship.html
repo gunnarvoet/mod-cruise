@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/static/vendor/maplibre-gl.css" />
     <link rel="stylesheet" href="/static/style.css" />
     <link rel="stylesheet" href="/static/ship.css" />
+    <link rel="stylesheet" href="/static/gridlayers.css" />
     <script>
       try {
         const t = localStorage.getItem("modcruise:theme");
@@ -20,6 +21,7 @@
     <div id="ship">
       <div id="map">
         <div id="live-banner" class="live-banner" hidden></div>
+        <div id="grid-readout" class="grid-readout" hidden></div>
         <div class="map-tools">
           <button id="follow" class="tool" title="keep the ship centered">follow</button>
           <button id="fit" class="tool" title="frame the plan and the ship">fit all</button>
@@ -45,6 +47,7 @@
         <div class="block toggles">
           <h4>Layers</h4>
           <div id="layers" class="chips"></div>
+          <div id="grid-rows" class="grid-rows"></div>
           <h4>View</h4>
           <div id="view" class="chips"></div>
         </div>

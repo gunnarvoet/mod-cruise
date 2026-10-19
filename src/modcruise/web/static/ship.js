@@ -5,6 +5,7 @@ import { api } from "./api.js";
 import { createMap } from "./map.js";
 import { attachLive, createLiveState, formatAge } from "./live.js";
 import { formatLat, formatLon } from "./geo.js";
+import { createGridLayers, renderGridRows } from "./gridlayers.js";
 
 window.__errors = [];
 window.__renders = 0;
@@ -64,6 +65,13 @@ api.colormaps().then((maps) => {
 let plan = null;
 let result = null;
 const layerState = { track: true, contours: true, features: {} };
+let storage = null;
+try {
+  storage = window.localStorage;
+} catch (e) {
+  // private window: grid choices last for this page only
+}
+const grids = createGridLayers({ handle, storage });
 
 async function loadPlan() {
   plan = await api.getPlan();
@@ -71,10 +79,12 @@ async function loadPlan() {
   render();
 }
 
-async function loadLayers() {
-  const list = await api.layers();
+// `listing` is the /api/layers object, fetched on boot and carried by every layers event.
+async function loadLayers(listing) {
+  listing ??= await api.layers();
+  grids.apply(listing);
   const names = new Set();
-  for (const l of list) {
+  for (const l of listing.layers ?? []) {
     if (l.kind !== "features") continue;
     names.add(l.name);
     if (!(l.name in layerState.features)) layerState.features[l.name] = true;
@@ -321,6 +331,7 @@ function renderToggles() {
       }),
     );
   }
+  renderGridRows(document, $("grid-rows"), grids, { onChange: renderToggles });
   const view = $("view");
   const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
   view.replaceChildren(
@@ -370,6 +381,40 @@ for (const ev of ["dragstart", "wheel"]) {
   });
 }
 
+// ----- grid value readout -----------------------------------------------
+// One request for every visible grid layer, at most five a second; the last
+// response wins, so a slow earlier answer never overwrites a newer one.
+
+let readoutSeq = 0;
+let readoutAt = 0;
+handle.on("mousemove", (ev) => {
+  const el = $("grid-readout");
+  const sel = grids.visibleSel();
+  if (!sel) {
+    el.hidden = true;
+    return;
+  }
+  const now = Date.now();
+  if (now - readoutAt < 200) return;
+  readoutAt = now;
+  const seq = ++readoutSeq;
+  const { lat, lng } = ev.lngLat;
+  api
+    .layerValues(lat, lng, sel)
+    .then((values) => {
+      if (seq !== readoutSeq) return;
+      el.textContent = grids.readout(values);
+      el.style.left = `${ev.point.x + 14}px`;
+      el.style.top = `${ev.point.y + 14}px`;
+      el.hidden = false;
+    })
+    .catch(() => {});
+});
+handle.on("mouseout", () => {
+  readoutSeq += 1;
+  $("grid-readout").hidden = true;
+});
+
 // ----- boot -------------------------------------------------------------
 
 attachLive(handle, live, { banner: $("live-banner") });
@@ -391,7 +436,7 @@ api.events({
   version: () => loadPlan(),
   position: (ev) => live.applyPosition(ev),
   projection: (ev) => live.applyProjection(ev),
-  layers: () => loadLayers(),
+  layers: (listing) => loadLayers(listing),
 });
 renderToggles();
 render();
