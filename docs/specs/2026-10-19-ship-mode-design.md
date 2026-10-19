@@ -1,7 +1,10 @@
 # Ship mode: design
 
 Date: 2026-10-19
-Status: approved 2026-10-19
+Status: implemented 2026-10-19 on branch feature/ship-mode. Three rulings changed a statement
+below. `python-multipart` is a new runtime dependency for the login form. The first port as
+target shows a countdown to its departure instead of an ETA. The ship marker lives in `map.js`
+as a symbol layer with two canvas-drawn images.
 Builds on: `docs/specs/2026-10-19-cruise-tool-design.md` (approved) and
 `docs/specs/2026-10-19-shore-editor-design.md` (implemented on `main`).
 

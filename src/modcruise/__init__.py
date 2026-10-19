@@ -2,20 +2,24 @@
 
 The library holds the plan data model, the time model, the schedule, zone
 checks, bathymetry depth lookup, imports, exports, the time budget, moon
-phase, the basemap build, and plan-of-the-day rows. The web editor is in
-:mod:`modcruise.web`. See
-:class:`Cruise` for the directory-backed entry point.
+phase, the basemap build, plan-of-the-day rows, the position feeds, the
+position log, and the live projection. The web editor and the ship page are
+in :mod:`modcruise.web`. See :class:`Cruise` for the directory-backed entry
+point.
 """
 
 from modcruise import export, importer, moon
 from modcruise.bathymetry import Bathymetry, fill_depths
 from modcruise.budget import Budget, compute_budget
 from modcruise.cruise import Cruise, StaleVersionError
+from modcruise.feed import PositionRecord
+from modcruise.live import Cursor, project
 from modcruise.models import (
     Actual,
     Anchor,
     BasemapConfig,
     CruiseConfig,
+    FeedConfig,
     GridSpec,
     Hazard,
     Mooring,
@@ -23,6 +27,7 @@ from modcruise.models import (
     Plan,
     Port,
     Position,
+    ProjectionConfig,
     Station,
     Tow,
     Waypoint,
@@ -43,6 +48,8 @@ __all__ = [
     "Budget",
     "Cruise",
     "CruiseConfig",
+    "Cursor",
+    "FeedConfig",
     "GridSpec",
     "Hazard",
     "Mooring",
@@ -50,6 +57,8 @@ __all__ = [
     "Plan",
     "Port",
     "Position",
+    "PositionRecord",
+    "ProjectionConfig",
     "Schedule",
     "ScheduleError",
     "StaleVersionError",
@@ -67,4 +76,5 @@ __all__ = [
     "importer",
     "moon",
     "plan_of_day",
+    "project",
 ]

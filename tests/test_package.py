@@ -14,3 +14,8 @@ def test_public_api():
         compute_schedule,
         plan_of_day,
     )
+
+
+def test_ship_mode_public_api():
+    for name in ["PositionRecord", "FeedConfig", "ProjectionConfig", "project", "Cursor"]:
+        assert hasattr(modcruise, name), name

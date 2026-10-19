@@ -5,8 +5,9 @@ bathymetry, compute the schedule from a per-cruise time model, re-plan at sea wh
 and serve a read-only map with the live ship position to everyone aboard. One application: the
 shore plan is version one of the ship plan.
 
-Status: library core and shore editor with basemap tiles. Ship mode, position feeds, and the
-read-only shipboard map follow. Design in `docs/specs/`.
+Status: library core, shore editor with basemap tiles, and ship mode with position feeds, the
+live projection, the read-only shipboard page, and editor accounts. Layers (grids, tracks,
+publishing from Python) follow. Design in `docs/specs/`.
 
 ```sh
 uv sync
@@ -145,3 +146,48 @@ Keys in the editor:
 Measure, transect, scratch drawings, and the bottom profile are modes on the map toolbar. The
 time budget and the import dialog open from the schedule footer. Exports, the plan of the day,
 and the map snapshot are under the plan version in the right column.
+
+## Ship mode
+
+Aboard, the same server runs on a laptop on the ship network with a live position feed. The
+root page is the read-only ship page for everyone: map, ship marker, track, the saved plan, and
+the remaining schedule projected from where the ship is and what time it is. The editor moves to
+`/edit` behind a login.
+
+```toml
+mode = "ship"
+
+[feed]
+kind = "udp"                 # replay | underway | udp
+log_interval_s = 10          # position log cadence, files in track/
+stale_after_s = 60           # fix age that turns the page amber
+host = "0.0.0.0"             # udp: NMEA GGA, RMC, VTG, HDT, DPT on this port
+port = 10110
+# replay: path = "track/dy202-day3.csv", speed = 60, start = "2025-10-26T08:30:00Z"
+# underway: ship = "discovery", cruise_id = "DY202", local_dir = "...", mount_root = "/mnt",
+#           underway_src = "/home/gunnar/Projects/python/underway/src"
+
+[projection]
+on_station_radius_nm = 0.5   # within this of the target, slower than
+on_station_max_sog_kn = 1.0  # this, for at least
+on_station_dwell_min = 5.0   # this long: on station
+sog_floor_kn = 2.0           # below this the ETA uses the planned transit speed
+```
+
+The `underway` adapter imports the `underway` package from `underway_src`, so an edit to that
+checkout aboard takes effect on the next start without any install.
+
+```sh
+uv run modcruise user add JC2611 gunnar       # editor account, asks for the password twice
+uv run modcruise feed test JC2611 --seconds 30  # print records from the configured feed
+uv run modcruise serve JC2611 --host 0.0.0.0
+uv run modcruise track export JC2611 track.nc  # the position log as netCDF
+```
+
+The projection infers, in memory only, when the ship left port, arrived at and left a station,
+passed a waypoint, or finished a tow. Inferred times are marked as such on both pages and are
+offered in the editor as one-click fills next to the "arrived now" and "departed now" buttons.
+Nothing reaches the plan file without an editor's click and a save.
+
+A replay of recorded positions (`kind = "replay"`) runs the whole page in the recorded cruise's
+time, for testing on shore.
