@@ -35,6 +35,74 @@ def grid_file_named(tmp_path_factory):
     return p
 
 
+@pytest.fixture
+def cruise_dir(tmp_path, grid_file_named, grid_file):
+    """An initialized cruise with two grids and a plan saved as version 2.
+
+    Port p0 departs 2027-03-01T08:00Z from (0, 0); stations s1 at (1, 1) and
+    s2 at (2, 1) each have one CTD; a point hazard sits 0.06 nm from s2 with
+    the default hard 0.5 nm standoff; port p1 closes the plan at (0, 0).
+    """
+    from datetime import UTC, datetime
+
+    from modcruise import models as m
+    from modcruise.cruise import Cruise
+
+    cfg = m.CruiseConfig(
+        name="Test",
+        ship="RRS Test",
+        cruise_id="TS01",
+        allowed_end=datetime(2027, 3, 5, tzinfo=UTC),
+        bathymetry=[
+            m.GridSpec(name="fine", path=grid_file_named, var="elevation"),
+            m.GridSpec(name="glob", path=grid_file, global_=True),
+        ],
+    )
+    c = Cruise.init(tmp_path / "cruise", cfg)
+    items = [
+        m.Port(
+            id="p0",
+            name="Port",
+            position=m.Position(lat=0, lon=0),
+            depart=datetime(2027, 3, 1, 8, tzinfo=UTC),
+        ),
+        m.Station(
+            id="s1",
+            name="S1",
+            position=m.Position(lat=1, lon=1),
+            depth=1100.0,
+            work=[m.WorkBlock(kind="ctd")],
+        ),
+        m.Station(
+            id="s2",
+            name="S2",
+            position=m.Position(lat=2, lon=1),
+            depth=1200.0,
+            work=[m.WorkBlock(kind="ctd")],
+        ),
+        m.Hazard(id="hz", name="cable", points=[m.Position(lat=2.001, lon=1)]),
+        m.Port(id="p1", name="Port", position=m.Position(lat=0, lon=0)),
+    ]
+    c.save(c.plan.model_copy(update={"items": items}), author="test", message="stations")
+    return tmp_path / "cruise"
+
+
+@pytest.fixture
+def plan_json(cruise_dir):
+    from modcruise.cruise import Cruise
+
+    return Cruise.open(cruise_dir).plan.model_dump(mode="json")
+
+
+@pytest.fixture
+def client(cruise_dir):
+    from fastapi.testclient import TestClient
+
+    from modcruise.web.app import create_app
+
+    return TestClient(create_app(cruise_dir))
+
+
 @pytest.fixture(scope="session")
 def grid_file_global(tmp_path_factory):
     """A 10 degree global grid: elevation -3000 everywhere, land at +100 near (30, 30)."""

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plan of the day</title>
+    <link rel="stylesheet" href="/static/print.css" />
+  </head>
+  <body>
+    <div class="controls">
+      <label>day <input type="date" id="day" /></label>
+      <span class="toggle">
+        <button type="button" data-coords="dm" class="on">deg min</button>
+        <button type="button" data-coords="decimal">decimal</button>
+      </span>
+      <button type="button" id="print">print</button>
+      <a href="/">back to the editor</a>
+    </div>
+    <div class="pod">
+      <div class="head">
+        <h3 id="title">Plan of the day</h3>
+      </div>
+      <div class="meta" id="meta"></div>
+      <table id="table">
+        <thead>
+          <tr>
+            <th>time</th>
+            <th>item</th>
+            <th>work</th>
+            <th>lat</th>
+            <th>lon</th>
+            <th>depth</th>
+            <th>dur</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div class="note">
+        <b>Notes:</b>
+        <textarea id="notes" rows="3" placeholder="notes for this day"></textarea>
+        <div id="notes-print"></div>
+      </div>
+    </div>
+    <script type="module" src="/static/pod.js"></script>
+  </body>
+</html>

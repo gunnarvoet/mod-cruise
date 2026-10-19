@@ -16,10 +16,14 @@ dependencies = [
     "astral>=3.2",
     "pillow>=13.0.0",
     "matplotlib>=3.11.2",
+    "fastapi>=0.148.0",
+    "uvicorn>=0.54.0",
+    "sse-starlette>=3.5.0",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
     "pytest",
     "ruff",
 ]

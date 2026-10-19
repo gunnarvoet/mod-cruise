@@ -48,6 +48,12 @@ def _parser() -> argparse.ArgumentParser:
     s = sub.add_parser("basemap", help="build the terrain tile set from the configured grids")
     s.add_argument("dir", type=Path)
     s.add_argument("--force", action="store_true", help="rewrite tiles that already exist")
+
+    s = sub.add_parser("serve", help="run the editor server for a cruise directory")
+    s.add_argument("dir", type=Path)
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--open", action="store_true", help="open the editor in the browser")
     return p
 
 
@@ -141,8 +147,25 @@ def _cmd_basemap(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_serve(a: argparse.Namespace) -> int:
+    import webbrowser
+
+    import uvicorn
+
+    from modcruise.web.app import create_app
+
+    app = create_app(a.dir)
+    url = f"http://{a.host}:{a.port}/"
+    print(f"modcruise editor at {url}")
+    if a.open:
+        webbrowser.open(url)
+    uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
+    return 0
+
+
 _COMMANDS = {
     "basemap": _cmd_basemap,
+    "serve": _cmd_serve,
     "init": _cmd_init,
     "schedule": _cmd_schedule,
     "export": _cmd_export,

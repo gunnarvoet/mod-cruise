@@ -1,0 +1,86 @@
+// The printable plan of the day: fetches /api/pod for the chosen day and
+// coordinate format, renders the table, saves the notes on blur.
+
+const params = new URLSearchParams(window.location.search);
+let day = params.get("day") || new Date().toISOString().slice(0, 10);
+let coords = params.get("coords") || "dm";
+
+const dayInput = document.getElementById("day");
+const tbody = document.querySelector("#table tbody");
+const notes = document.getElementById("notes");
+
+function hhmm(iso) {
+  return iso ? iso.slice(11, 16) : "";
+}
+
+function cell(text, cls) {
+  const td = document.createElement("td");
+  td.textContent = text ?? "";
+  if (cls) td.className = cls;
+  return td;
+}
+
+async function load() {
+  dayInput.value = day;
+  for (const b of document.querySelectorAll("[data-coords]")) {
+    b.classList.toggle("on", b.dataset.coords === coords);
+  }
+  history.replaceState(null, "", `?day=${day}&coords=${coords}`);
+  const r = await fetch(`/api/pod?day=${day}&coords=${coords}`);
+  if (!r.ok) {
+    document.getElementById("meta").textContent = `cannot build the plan: ${await r.text()}`;
+    tbody.replaceChildren();
+    return;
+  }
+  const data = await r.json();
+  const h = data.header;
+  const d = new Date(`${day}T00:00:00Z`);
+  const weekday = d.toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" });
+  document.getElementById("title").textContent = `Plan of the day — ${weekday} ${day}`;
+  const off = h.utc_offset_hours;
+  const offText = off === 0 ? "local = UTC" : `local = UTC${off > 0 ? "+" : "−"}${Math.abs(off)}`;
+  document.getElementById("meta").textContent =
+    `${h.ship} · cruise ${h.cruise_id} · plan v${h.version ?? "?"}` +
+    (h.saved_at ? ` (${hhmm(h.saved_at)} UTC)` : "") +
+    ` · times UTC · ${offText}`;
+  tbody.replaceChildren(
+    ...data.rows.map((row) => {
+      const tr = document.createElement("tr");
+      if (row.transit) tr.className = "transit";
+      tr.append(
+        cell(hhmm(row.time)),
+        cell(row.transit ? "→" : row.label),
+        cell(row.work),
+        cell(row.lat),
+        cell(row.lon),
+        cell(row.depth),
+        cell(row.duration_hours == null ? "" : `${row.duration_hours.toFixed(1)} h`),
+      );
+      return tr;
+    }),
+  );
+  notes.value = data.notes || "";
+  document.getElementById("notes-print").textContent = data.notes || "";
+}
+
+dayInput.addEventListener("change", () => {
+  day = dayInput.value;
+  load();
+});
+for (const b of document.querySelectorAll("[data-coords]")) {
+  b.addEventListener("click", () => {
+    coords = b.dataset.coords;
+    load();
+  });
+}
+notes.addEventListener("blur", async () => {
+  await fetch("/api/pod/notes", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ day, notes: notes.value }),
+  });
+  document.getElementById("notes-print").textContent = notes.value;
+});
+document.getElementById("print").addEventListener("click", () => window.print());
+
+load();

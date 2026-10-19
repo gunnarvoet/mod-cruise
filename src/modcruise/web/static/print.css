@@ -1,0 +1,116 @@
+body {
+  margin: 0;
+  background: #e8e8e8;
+  font-family: Georgia, "Times New Roman", serif;
+  color: #111;
+}
+
+.controls {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 16px;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+}
+
+.toggle button {
+  border: 1px solid #999;
+  background: #fff;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.toggle button.on {
+  background: #111;
+  color: #fff;
+}
+
+.pod {
+  background: #fff;
+  max-width: 190mm;
+  margin: 0 auto 24px;
+  padding: 18mm 16mm;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.meta {
+  color: #555;
+  font-size: 12px;
+  margin: 4px 0 12px;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+th,
+td {
+  border-bottom: 1px solid #ccc;
+  padding: 4px 6px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+th {
+  border-bottom: 2px solid #111;
+  font-weight: normal;
+  font-size: 11px;
+  color: #333;
+}
+
+tr.transit td {
+  color: #666;
+}
+
+.note {
+  font-size: 12px;
+  margin-top: 12px;
+}
+
+.note textarea {
+  width: 100%;
+  font: inherit;
+  margin-top: 4px;
+}
+
+#notes-print {
+  display: none;
+  white-space: pre-wrap;
+}
+
+@page {
+  size: A4;
+  margin: 15mm;
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+
+  .controls,
+  .note textarea {
+    display: none;
+  }
+
+  #notes-print {
+    display: block;
+  }
+
+  .pod {
+    box-shadow: none;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+}
