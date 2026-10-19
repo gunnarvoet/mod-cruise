@@ -1,0 +1,130 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { createState } from "../../src/modcruise/web/static/state.js";
+
+function stubStorage() {
+  const m = new Map();
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, String(v)),
+    removeItem: (k) => m.delete(k),
+    keys: () => [...m.keys()],
+  };
+}
+
+function plan() {
+  return {
+    format_version: 1,
+    meta: { version: 2, author: "t", saved_at: "2027-03-01T00:00:00Z", message: "m" },
+    params: {},
+    items: [{ id: "s1", kind: "station", name: "S1", position: { lat: 1, lon: 1 } }],
+    anchor: null,
+  };
+}
+
+test("apply, undo, redo", () => {
+  const s = createState({ storage: stubStorage(), cruiseId: "c" });
+  s.load(plan());
+  assert.equal(s.dirty, false);
+  s.apply("move", (p) => {
+    p.items[0].position.lat = 2;
+  });
+  assert.equal(s.plan.items[0].position.lat, 2);
+  assert.equal(s.dirty, true);
+  assert.ok(s.canUndo && !s.canRedo);
+  s.undo();
+  assert.equal(s.plan.items[0].position.lat, 1);
+  assert.ok(!s.canUndo && s.canRedo);
+  s.redo();
+  assert.equal(s.plan.items[0].position.lat, 2);
+  s.undo();
+  s.apply("rename", (p) => {
+    p.items[0].name = "X";
+  });
+  assert.ok(!s.canRedo, "a new apply clears redo");
+});
+
+test("apply does not mutate the previous plan", () => {
+  const s = createState({ storage: stubStorage(), cruiseId: "c" });
+  s.load(plan());
+  const before = s.plan;
+  s.apply("move", (p) => {
+    p.items[0].position.lat = 2;
+  });
+  assert.equal(before.items[0].position.lat, 1);
+});
+
+test("revertLast restores the plan and leaves the undo stack alone", () => {
+  const s = createState({ storage: stubStorage(), cruiseId: "c" });
+  s.load(plan());
+  s.apply("a", (p) => {
+    p.items[0].name = "A";
+  });
+  s.apply("b", (p) => {
+    p.items[0].name = "B";
+  });
+  s.revertLast();
+  assert.equal(s.plan.items[0].name, "A");
+  assert.ok(s.canUndo);
+  s.undo();
+  assert.equal(s.plan.items[0].name, "S1");
+  assert.ok(!s.canUndo);
+});
+
+test("draft is written on apply, kept by load, cleared on demand", () => {
+  const storage = stubStorage();
+  const s = createState({ storage, cruiseId: "c" });
+  s.load(plan());
+  assert.equal(s.draft(), null);
+  s.apply("move", (p) => {
+    p.items[0].position.lat = 3;
+  });
+  assert.deepEqual(storage.keys(), ["modcruise:draft:c"]);
+  const d = s.draft();
+  assert.equal(d.baseVersion, 2);
+  assert.equal(d.plan.items[0].position.lat, 3);
+  assert.ok(typeof d.savedAt === "string");
+  s.load(plan());
+  assert.ok(!s.canUndo && !s.dirty);
+  assert.equal(s.draft().baseVersion, 2, "load leaves the draft for the restore offer");
+  s.clearDraft();
+  assert.equal(s.draft(), null);
+});
+
+test("change events fire with the label and selection helpers work", () => {
+  const s = createState({ storage: stubStorage(), cruiseId: "c" });
+  s.load(plan());
+  const labels = [];
+  s.on("change", (ev) => labels.push(ev.label));
+  s.apply("move", () => {});
+  s.undo();
+  assert.deepEqual(labels, ["move", "undo"]);
+  s.select("s1");
+  assert.deepEqual([...s.selection], ["s1"]);
+  s.select("s2", true);
+  assert.deepEqual([...s.selection], ["s1", "s2"]);
+  s.select("s3");
+  assert.deepEqual([...s.selection], ["s3"]);
+  s.clearSelection();
+  assert.equal(s.selection.size, 0);
+});
+
+test("storage failures do not break apply", () => {
+  const broken = {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => {
+      throw new Error("blocked");
+    },
+    removeItem: () => {},
+  };
+  const s = createState({ storage: broken, cruiseId: "c" });
+  s.load(plan());
+  s.apply("move", (p) => {
+    p.items[0].position.lat = 5;
+  });
+  assert.equal(s.plan.items[0].position.lat, 5);
+  assert.equal(s.draft(), null);
+});

@@ -1,0 +1,144 @@
+// The plan in memory: undo and redo over plan snapshots, the dirty flag, the
+// unsaved draft in browser storage, and the selection. No DOM: tested in node.
+
+const clone = (v) => (typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
+
+export function createState({ storage, cruiseId }) {
+  const key = `modcruise:draft:${cruiseId}`;
+  const listeners = { change: [] };
+  let plan = null;
+  let baseVersion = null;
+  let undoStack = [];
+  let redoStack = [];
+  let dirty = false;
+
+  function emit(event, detail) {
+    for (const fn of listeners[event] ?? []) fn(detail);
+  }
+
+  function writeDraft() {
+    try {
+      storage.setItem(
+        key,
+        JSON.stringify({ baseVersion, plan, savedAt: new Date().toISOString() }),
+      );
+    } catch (e) {
+      /* storage blocked or full: the draft is a convenience, editing goes on */
+    }
+  }
+
+  const state = {
+    get plan() {
+      return plan;
+    },
+    get dirty() {
+      return dirty;
+    },
+    get baseVersion() {
+      return baseVersion;
+    },
+    get canUndo() {
+      return undoStack.length > 0;
+    },
+    get canRedo() {
+      return redoStack.length > 0;
+    },
+    selection: new Set(),
+
+    load(newPlan) {
+      plan = clone(newPlan);
+      baseVersion = newPlan?.meta?.version ?? null;
+      undoStack = [];
+      redoStack = [];
+      dirty = false;
+      state.selection.clear();
+      emit("change", { label: "load" });
+    },
+
+    apply(label, mutate) {
+      const next = clone(plan);
+      mutate(next);
+      undoStack.push(plan);
+      redoStack = [];
+      plan = next;
+      dirty = true;
+      writeDraft();
+      emit("change", { label });
+    },
+
+    // Discard the latest apply without touching the undo stack, for an edit the
+    // server refused because of a hard zone violation.
+    revertLast() {
+      if (!undoStack.length) return;
+      plan = undoStack.pop();
+      dirty = undoStack.length > 0;
+      writeDraft();
+      emit("change", { label: "revert" });
+    },
+
+    undo() {
+      if (!undoStack.length) return;
+      redoStack.push(plan);
+      plan = undoStack.pop();
+      dirty = undoStack.length > 0;
+      writeDraft();
+      emit("change", { label: "undo" });
+    },
+
+    redo() {
+      if (!redoStack.length) return;
+      undoStack.push(plan);
+      plan = redoStack.pop();
+      dirty = true;
+      writeDraft();
+      emit("change", { label: "redo" });
+    },
+
+    // Mark the current plan as saved: stacks are cleared and the draft removed.
+    markSaved(savedPlan) {
+      plan = clone(savedPlan);
+      baseVersion = savedPlan?.meta?.version ?? baseVersion;
+      undoStack = [];
+      redoStack = [];
+      dirty = false;
+      state.clearDraft();
+      emit("change", { label: "saved" });
+    },
+
+    draft() {
+      try {
+        const raw = storage.getItem(key);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) {
+        return null;
+      }
+    },
+
+    clearDraft() {
+      try {
+        storage.removeItem(key);
+      } catch (e) {
+        /* nothing to clear */
+      }
+    },
+
+    on(event, fn) {
+      (listeners[event] ??= []).push(fn);
+      return () => {
+        listeners[event] = listeners[event].filter((f) => f !== fn);
+      };
+    },
+
+    select(id, extend = false) {
+      if (!extend) state.selection.clear();
+      state.selection.add(id);
+      emit("change", { label: "select" });
+    },
+
+    clearSelection() {
+      state.selection.clear();
+      emit("change", { label: "select" });
+    },
+  };
+  return state;
+}
