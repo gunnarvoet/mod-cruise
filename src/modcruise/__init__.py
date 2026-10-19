@@ -13,6 +13,7 @@ from modcruise.bathymetry import Bathymetry, fill_depths
 from modcruise.budget import Budget, compute_budget
 from modcruise.cruise import Cruise, StaleVersionError
 from modcruise.feed import PositionRecord
+from modcruise.grid import GridError, GridSidecar
 from modcruise.live import Cursor, project
 from modcruise.models import (
     Actual,
@@ -22,6 +23,7 @@ from modcruise.models import (
     FeedConfig,
     GridSpec,
     Hazard,
+    LayersConfig,
     Mooring,
     Params,
     Plan,
@@ -35,6 +37,7 @@ from modcruise.models import (
     WorkBlock,
 )
 from modcruise.pod import plan_of_day
+from modcruise.publish import publish_file, publish_grid
 from modcruise.schedule import Schedule, ScheduleError, compute_schedule, drop_preview
 from modcruise.zones import check_zones
 
@@ -50,8 +53,11 @@ __all__ = [
     "CruiseConfig",
     "Cursor",
     "FeedConfig",
+    "GridError",
+    "GridSidecar",
     "GridSpec",
     "Hazard",
+    "LayersConfig",
     "Mooring",
     "Params",
     "Plan",
@@ -77,4 +83,6 @@ __all__ = [
     "moon",
     "plan_of_day",
     "project",
+    "publish_file",
+    "publish_grid",
 ]

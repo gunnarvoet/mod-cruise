@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from modcruise import export
 from modcruise.cruise import Cruise, StaleVersionError
+from modcruise.grid import GridError
 from modcruise.models import CruiseConfig
 from modcruise.pod import plan_of_day
 from modcruise.schedule import ScheduleError
@@ -78,6 +79,25 @@ def _parser() -> argparse.ArgumentParser:
     t = tsub.add_parser("export", help="write the position log as netCDF")
     t.add_argument("dir", type=Path)
     t.add_argument("out", type=Path)
+
+    s = sub.add_parser("publish", help="put a layer into the layers folder")
+    psub = s.add_subparsers(dest="publish_command", required=True)
+    g = psub.add_parser("grid", help="a netCDF grid on latitude and longitude, plus its sidecar")
+    g.add_argument("dest", type=Path, help="a cruise directory or the layers folder")
+    g.add_argument("file", type=Path)
+    g.add_argument("--name", default=None, help="layer name, default the file stem")
+    g.add_argument("--title")
+    g.add_argument("--var", help="variable in the file")
+    g.add_argument("--cmap", help="matplotlib colormap name")
+    g.add_argument("--vmin", type=float)
+    g.add_argument("--vmax", type=float)
+    g.add_argument("--unit")
+    g.add_argument("--opacity", type=float)
+    g.add_argument("--no-footprint", action="store_true", help="no dashed outline on the map")
+    g.add_argument("--interp", choices=["nearest", "linear"])
+
+    s = sub.add_parser("layers", help="list the layers folder as the server sees it")
+    s.add_argument("dest", type=Path, help="a cruise directory or the layers folder")
     return p
 
 
@@ -271,7 +291,54 @@ def _cmd_user(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_publish(a: argparse.Namespace) -> int:
+    from modcruise.publish import publish_file
+
+    info = publish_file(
+        a.file,
+        a.dest,
+        a.name,
+        title=a.title,
+        var=a.var,
+        cmap=a.cmap,
+        vmin=a.vmin,
+        vmax=a.vmax,
+        unit=a.unit,
+        opacity=a.opacity,
+        footprint=False if a.no_footprint else None,
+        interp=a.interp,
+    )
+    dims = ", ".join(d.name for d in info.dims) or "none"
+    print(f"published {info.name}: {info.title}, {info.nlat}x{info.nlon}, dims {dims}")
+    return 0
+
+
+def _cmd_layers(a: argparse.Namespace) -> int:
+    import tempfile
+
+    from modcruise.layers import LayerRegistry
+    from modcruise.models import LayersConfig
+    from modcruise.publish import layers_dir_for
+
+    with tempfile.TemporaryDirectory() as cache:
+        r = LayerRegistry(layers_dir_for(a.dest), Path(cache), LayersConfig())
+        r.scan(force=True)
+        listing = r.listing()
+    if not listing["folder"]["ok"]:
+        print("layers folder unreachable")
+        return 1
+    for e in listing["layers"]:
+        status = e.get("status") or ""
+        tail = f" · {e['error']}" if e.get("error") else ""
+        print(
+            f"{e['name']:20} {str(e.get('kind') or ''):9} {status:9} {e.get('title') or ''}{tail}"
+        )
+    return 0
+
+
 _COMMANDS = {
+    "publish": _cmd_publish,
+    "layers": _cmd_layers,
     "user": _cmd_user,
     "feed": _cmd_feed,
     "track": _cmd_track,
@@ -293,6 +360,7 @@ def main(argv: list[str] | None = None) -> int:
     except (
         ScheduleError,
         StaleVersionError,
+        GridError,
         FileNotFoundError,
         FileExistsError,
         ValidationError,
