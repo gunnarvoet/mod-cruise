@@ -44,6 +44,21 @@ class Violation:
     distance_nm: float
     mode: ZoneMode
 
+    @property
+    def key(self) -> str:
+        """Stable identity of a violation across recomputations: zone, item, and what."""
+        return f"{self.zone.source_id}:{self.item_id}:{self.what}"
+
+
+def new_hard_violations(before: list[Violation], after: list[Violation]) -> list[Violation]:
+    """Hard violations in ``after`` whose key is not in ``before``.
+
+    An edit is refused only for the hard violations it introduces; ones that
+    were already present stay as warnings and block nothing.
+    """
+    seen = {v.key for v in before}
+    return [v for v in after if v.mode == "hard" and v.key not in seen]
+
 
 def active_zones(plan: Plan) -> list[Zone]:
     """Zones with their active index ranges, in plan order."""

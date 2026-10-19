@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from modcruise import models as m
-from modcruise.zones import active_zones, check_zones
+from modcruise.zones import active_zones, check_zones, new_hard_violations
 
 T0 = datetime(2027, 3, 1, 8, tzinfo=UTC)
 P = m.Position
@@ -66,6 +66,34 @@ def test_station_before_deploy_not_checked():
 def test_item_mode_overrides_default():
     plan = m.Plan(items=[_port("p0"), _deploy(zone_mode="hard"), _station("s1", 1.01, 0)])
     assert check_zones(plan)[0].mode == "hard"
+
+
+def test_violation_key_names_zone_item_and_what():
+    plan = m.Plan(items=[_port("p0"), _deploy(zone_mode="hard"), _station("s1", 1.01, 0)])
+    assert check_zones(plan)[0].key == "md:s1:position"
+
+
+def test_new_hard_violations_ignores_preexisting():
+    # a point hazard with the default hard 0.5 nm standoff; s1 sits inside it from the
+    # start, and the hazard also flags the legs into and out of s1
+    hz = m.Hazard(id="h", name="cable", points=[P(lat=2.001, lon=0)])
+    far = _station("s2", 5, 0)
+    plan = m.Plan(items=[_port("p0"), hz, _station("s1", 2, 0), far])
+    before = check_zones(plan)
+    assert before
+    moved = plan.model_copy(
+        update={"items": [_port("p0"), hz, _station("s1", 2, 0), _station("s2", 2.002, 0)]}
+    )
+    after = check_zones(moved)
+    new = new_hard_violations(before, after)
+    assert "s2" in {v.item_id for v in new}
+    assert not {v.key for v in new} & {v.key for v in before}
+    assert new_hard_violations(after, after) == []
+
+
+def test_new_hard_violations_skips_soft():
+    plan = m.Plan(items=[_port("p0"), _deploy(), _station("s1", 1.01, 0)])
+    assert new_hard_violations([], check_zones(plan)) == []
 
 
 def test_route_leg_through_hazard_line():
