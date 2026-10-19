@@ -111,3 +111,17 @@ def test_offset_datetime_normalized_to_utc():
     assert p.depart.tzinfo == UTC
     assert p.depart.hour == 19
     assert '"2027-03-01T19:00:00Z"' in m.Plan(items=[p]).to_json()
+
+
+def test_unknown_format_version_rejected():
+    text = _plan().to_json().replace('"format_version": 1', '"format_version": 99')
+    with pytest.raises(ValidationError, match="format_version"):
+        m.Plan.from_json(text)
+
+
+def test_anchor_must_name_an_item():
+    with pytest.raises(ValidationError, match="anchor"):
+        m.Plan(
+            items=_plan().items,
+            anchor=m.Anchor(item_id="nope", depart=datetime(2027, 3, 1, 8, tzinfo=UTC)),
+        )

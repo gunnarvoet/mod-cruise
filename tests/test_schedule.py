@@ -150,3 +150,25 @@ def test_micro_station_on_land_warns():
     )
     s = compute_schedule(_plan(_port("p0", T0), st, _port("p1")))
     assert "depth below sea level" in s.rows[1].warnings
+
+
+def test_mid_cruise_port_departure_honored():
+    later = T0 + timedelta(hours=48)
+    mid = m.Port(id="pm", name="Mid", position=m.Position(lat=1, lon=0), depart=later)
+    s = compute_schedule(_plan(_port("p0", T0), mid, _port("p1")))
+    assert s.rows[1].depart == later
+
+
+def test_mid_cruise_port_departure_before_arrival_warns():
+    early = T0 + timedelta(hours=1)
+    mid = m.Port(id="pm", name="Mid", position=m.Position(lat=1, lon=0), depart=early)
+    s = compute_schedule(_plan(_port("p0", T0), mid, _port("p1")))
+    assert s.rows[1].depart == s.rows[1].arrive
+    assert "departure before arrival" in s.rows[1].warnings
+
+
+def test_end_is_last_port_arrival_when_hazard_listed_last():
+    hz = m.Hazard(id="h", name="cable", points=[m.Position(lat=0.5, lon=0)])
+    last = m.Port(id="p1", name="p1", position=m.Position(lat=0, lon=0), extra_hours=2)
+    s = compute_schedule(_plan(_port("p0", T0), _station("s01"), last, hz))
+    assert s.end == s.rows[-1].arrive

@@ -88,3 +88,9 @@ def test_segment_segment_parallel():
     assert geo.segment_segment_distance_nm((0, 0), (0, 1), (0.5, 0), (0.5, 1)) == pytest.approx(
         30.0, abs=0.1
     )
+
+
+@pytest.mark.parametrize("text", ["35 60.0 N", "12.5 30 N", "35 -5 N"])
+def test_parse_coord_rejects_bad_minutes(text):
+    with pytest.raises(ValueError):
+        geo.parse_coord(text)

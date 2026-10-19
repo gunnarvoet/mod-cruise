@@ -240,13 +240,22 @@ class Plan(BaseModel):
     items: list[Item] = Field(default_factory=list)
     anchor: Anchor | None = None
 
+    @field_validator("format_version")
+    @classmethod
+    def _known_format(cls, v: int) -> int:
+        if v != 1:
+            raise ValueError(f"unsupported plan format_version {v}; this library reads version 1")
+        return v
+
     @model_validator(mode="after")
-    def _unique_ids(self) -> "Plan":
+    def _consistent(self) -> "Plan":
         seen: set[str] = set()
         for it in self.items:
             if it.id in seen:
                 raise ValueError(f"duplicate item id: {it.id}")
             seen.add(it.id)
+        if self.anchor is not None and self.anchor.item_id not in seen:
+            raise ValueError(f"anchor names unknown item id: {self.anchor.item_id}")
         return self
 
     def item(self, item_id: str) -> Item:

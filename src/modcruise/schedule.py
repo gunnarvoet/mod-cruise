@@ -161,6 +161,11 @@ def compute_schedule(
         if item is first:
             arrive = first.depart
             depart = first.depart if actual.departed is None else actual.departed
+        elif isinstance(item, Port) and item.depart is not None and actual.departed is None:
+            if item.depart >= arrive:
+                depart = item.depart
+            else:
+                warnings.append("departure before arrival")
 
         if plan.anchor is not None and plan.anchor.item_id == item.id and actual.departed is None:
             depart = plan.anchor.depart
@@ -190,7 +195,7 @@ def compute_schedule(
         if depart_pos is not None:
             cursor_pos = depart_pos
 
-    end = rows[-1].arrive if isinstance(plan.items[-1], Port) else rows[-1].depart
+    end = rows[-1].arrive if rows[-1].kind == "port" else rows[-1].depart
     margin = None if allowed_end is None else (allowed_end - end).total_seconds() / 3600.0
     return Schedule(rows=rows, end=end, allowed_end=allowed_end, margin_hours=margin)
 

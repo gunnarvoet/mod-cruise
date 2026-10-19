@@ -138,6 +138,11 @@ def parse_coord(text: str) -> float:
         raise ValueError(f"not a coordinate: {text!r}")
     deg = float(m.group(1))
     minutes = float(m.group(2)) if m.group(2) is not None else 0.0
+    if m.group(2) is not None:
+        if not deg.is_integer():
+            raise ValueError(f"fractional degrees with minutes: {text!r}")
+        if not 0.0 <= minutes < 60.0:
+            raise ValueError(f"minutes out of range: {text!r}")
     sign = -1.0 if deg < 0 else 1.0
     value = abs(deg) + minutes / 60.0
     if m.group(3) is not None:
