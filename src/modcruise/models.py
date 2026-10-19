@@ -4,6 +4,8 @@ A plan is an ordered list of items. Every datetime is timezone-aware and
 serialized in UTC. Longitudes are normalized into ``[-180, 180)``.
 """
 
+import re
+import secrets
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,6 +30,18 @@ DepthSource = Literal["grid", "user"]
 
 def _to_utc(d: datetime) -> datetime:
     return d.astimezone(UTC)
+
+
+def new_id(name: str) -> str:
+    """A readable, unique item id: the slugged name plus four random hex characters.
+
+    Examples
+    --------
+    >>> new_id("OBS 4")  # doctest: +SKIP
+    'obs-4-3f9a'
+    """
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "item"
+    return f"{slug}-{secrets.token_hex(2)}"
 
 
 UtcDatetime = Annotated[AwareDatetime, AfterValidator(_to_utc)]

@@ -1,0 +1,15 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {"name": "S01"},
+      "geometry": {"type": "Point", "coordinates": [-16.9, 32.5]}
+    },
+    {
+      "type": "Feature",
+      "properties": {"name": "pipe"},
+      "geometry": {"type": "LineString", "coordinates": [[-16.9, 32.5], [-16.8, 32.6]]}
+    }
+  ]
+}

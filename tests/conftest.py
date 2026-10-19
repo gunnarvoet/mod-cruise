@@ -1,6 +1,13 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 import xarray as xr
+
+
+@pytest.fixture(scope="session")
+def datadir():
+    return Path(__file__).parent / "data"
 
 
 def _field(lon, nan_lon):
