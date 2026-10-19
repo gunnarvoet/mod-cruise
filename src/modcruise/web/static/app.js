@@ -89,6 +89,7 @@ function renderActions() {
   btn("redo", () => state.redo(), "Ctrl+Shift+Z").disabled = !state.canRedo;
   btn("save", () => save(), "write a new version").disabled = Boolean(ui.viewing);
   if (ui.viewing) btn("back to current", () => loadCurrent());
+  btn("snapshot", () => window.editor.snapshot?.(), "download the map view as PNG");
   c.append(tools);
   const exp = document.createElement("div");
   exp.className = "tools";
