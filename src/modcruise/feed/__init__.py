@@ -89,8 +89,9 @@ def make_feed(config: FeedConfig, root: Path) -> AsyncIterator[PositionRecord]:
 
         return listen(config.host, config.port, config.sentences)
     if config.kind == "underway":
-        from modcruise.feed.underway_feed import poll
+        from modcruise.feed.underway_feed import import_underway, poll
 
+        import_underway(config.underway_src)  # fail here, not on the first record
         return poll(
             config.ship,
             config.cruise_id,
