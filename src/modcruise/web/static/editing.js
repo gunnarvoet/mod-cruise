@@ -202,11 +202,20 @@ export function setupEditing(editor) {
     showReadout(lat, lon);
   }, 50);
 
-  let readoutExtra = "";
+  let readoutExtra = ""; // a transient mode message, cleared by the modes
+  let gridText = ""; // the grid layer values under the cursor, set from app.js
+  let lastPos = null;
   function showReadout(lat, lon) {
+    lastPos = [lat, lon];
     const depth = lastDepth?.depth == null ? "" : ` · ${lastDepth.depth.toFixed(0)} m (${lastDepth.grid})`;
-    readout.textContent = `${formatLat(lat, "dm")} ${formatLon(lon, "dm")} · ${formatLat(lat, "decimal")} ${formatLon(lon, "decimal")}${depth}${readoutExtra}`;
+    const grid = gridText ? ` · ${gridText}` : "";
+    readout.textContent = `${formatLat(lat, "dm")} ${formatLon(lon, "dm")} · ${formatLat(lat, "decimal")} ${formatLon(lon, "decimal")}${depth}${readoutExtra}${grid}`;
   }
+  editor.setGridReadout = (text) => {
+    if (text === gridText) return;
+    gridText = text;
+    if (lastPos) showReadout(...lastPos);
+  };
   map.on("mousemove", (ev) => {
     const { lat, lng } = ev.lngLat;
     showReadout(lat, lng);

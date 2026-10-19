@@ -6,6 +6,7 @@
     <title>modcruise editor</title>
     <link rel="stylesheet" href="/static/vendor/maplibre-gl.css" />
     <link rel="stylesheet" href="/static/style.css" />
+    <link rel="stylesheet" href="/static/gridlayers.css" />
     <script>
       try {
         const t = localStorage.getItem("modcruise:theme");
@@ -20,18 +21,24 @@
       <div id="map">
         <div id="live-banner" class="live-banner" hidden></div>
         <div class="toolbar" id="toolbar"></div>
-        <div class="layers" id="layers">
-          <label><input type="checkbox" data-layer="relief" checked /> relief</label>
-          <label><input type="checkbox" data-layer="hillshade" checked /> hillshade</label>
-          <label><input type="checkbox" data-layer="contours" checked /> contours</label>
-          <label><input type="checkbox" data-layer="zones" checked /> zones</label>
-          <label><input type="checkbox" data-layer="route" checked /> route</label>
-          <label><input type="checkbox" data-layer="labels" checked /> labels</label>
-          <label><input type="checkbox" data-layer="scratch" checked /> scratch</label>
-          <label><input type="checkbox" data-layer="ghosts" checked /> ghosts</label>
-          <label>interval <input type="number" id="contour-interval" step="50" min="10" /> m</label>
-          <label>isobath <input type="number" id="isobath" step="10" placeholder="depth" /> m</label>
-          <label>colors <select id="colormap"></select></label>
+        <div class="map-panels">
+          <div class="layers" id="layers">
+            <label><input type="checkbox" data-layer="relief" checked /> relief</label>
+            <label><input type="checkbox" data-layer="hillshade" checked /> hillshade</label>
+            <label><input type="checkbox" data-layer="contours" checked /> contours</label>
+            <label><input type="checkbox" data-layer="zones" checked /> zones</label>
+            <label><input type="checkbox" data-layer="route" checked /> route</label>
+            <label><input type="checkbox" data-layer="labels" checked /> labels</label>
+            <label><input type="checkbox" data-layer="scratch" checked /> scratch</label>
+            <label><input type="checkbox" data-layer="ghosts" checked /> ghosts</label>
+            <label>interval <input type="number" id="contour-interval" step="50" min="10" /> m</label>
+            <label>isobath <input type="number" id="isobath" step="10" placeholder="depth" /> m</label>
+            <label>colors <select id="colormap"></select></label>
+          </div>
+          <div class="grid-block" id="grid-block">
+            <button id="grid-fold" class="tool" title="grid layers from the layers folder">grids (0)</button>
+            <div id="grid-rows" class="grid-rows" hidden></div>
+          </div>
         </div>
         <div class="readout" id="readout">–</div>
       </div>

@@ -11,6 +11,7 @@ import { itemPositions, newItem } from "./items.js";
 import { renderBudget } from "./budget.js";
 import { openImportDialog } from "./importer.js";
 import { attachLive, createLiveState, shouldDeferRender } from "./live.js";
+import { createGridLayers, renderGridRows } from "./gridlayers.js";
 
 // Script errors land in the readout, so a broken page says why instead of staying dark.
 window.__errors = [];
@@ -434,6 +435,7 @@ api.events({
     renderSchedule($("schedule"), state, ui.result, scheduleHandlers, live);
     renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers, live);
   },
+  layers: (listing) => applyGridListing(listing),
 });
 attachLive(handle, live, { banner: $("live-banner") });
 setInterval(() => live.tick(), 1000);
@@ -477,8 +479,51 @@ handle.on("select", ({ id, extend }) => {
   else if (!extend) state.clearSelection();
 });
 
-export { state, handle, ui, cruise, api, live, recompute, renderAll, banner };
-window.editor = { state, handle, ui, cruise, api, live, renderAll, moveItemTo, flashRow, banner };
+// ----- grid layers -------------------------------------------------------
+// The same rows as the ship page, in a block folded under the layer bar.
+
+const grids = createGridLayers({ handle, storage: window.localStorage });
+function renderGrids() {
+  renderGridRows(document, $("grid-rows"), grids, { onChange: renderGrids });
+  const ready = grids.rows().filter((r) => r.status === "ready").length;
+  $("grid-fold").textContent = `grids (${ready})`;
+}
+function applyGridListing(listing) {
+  grids.apply(listing);
+  renderGrids();
+}
+$("grid-rows").hidden = localStorage.getItem("modcruise:editor:gridfold") !== "open";
+$("grid-fold").addEventListener("click", () => {
+  const rows = $("grid-rows");
+  rows.hidden = !rows.hidden;
+  localStorage.setItem("modcruise:editor:gridfold", rows.hidden ? "closed" : "open");
+});
+api.layers().then(applyGridListing).catch((e) => showError(`layers: ${e.message}`));
+
+// The value readout rides on the editor's readout line through editing.js.
+let gridReadoutSeq = 0;
+let gridReadoutAt = 0;
+handle.on("mousemove", (ev) => {
+  const sel = grids.visibleSel();
+  if (!sel) {
+    window.editor?.setGridReadout?.("");
+    return;
+  }
+  const now = Date.now();
+  if (now - gridReadoutAt < 200) return;
+  gridReadoutAt = now;
+  const seq = ++gridReadoutSeq;
+  const { lat, lng } = ev.lngLat;
+  api
+    .layerValues(lat, lng, sel)
+    .then((values) => {
+      if (seq === gridReadoutSeq) window.editor?.setGridReadout?.(grids.readout(values));
+    })
+    .catch(() => {});
+});
+
+export { state, handle, ui, cruise, api, live, recompute, renderAll, banner, grids };
+window.editor = { state, handle, ui, cruise, api, live, renderAll, moveItemTo, flashRow, banner, grids };
 
 await boot();
 const editing = await import("./editing.js").catch(() => null);
