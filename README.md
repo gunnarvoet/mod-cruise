@@ -191,3 +191,79 @@ Nothing reaches the plan file without an editor's click and a save.
 
 A replay of recorded positions (`kind = "replay"`) runs the whole page in the recorded cruise's
 time, for testing on shore.
+
+## Grid layers
+
+A netCDF field on latitude and longitude copied into the layers folder shows on the ship page
+and in the editor within about a minute: a colored overlay with a colorbar, a stepper through a
+time or level axis when the file has one, a value readout at the cursor, and a dashed footprint.
+Nobody needs modcruise installed to publish. A file manager, `cp`, or a sync into the folder is
+enough. The folder may be a network mount.
+
+```toml
+[layers]
+dir = "layers"       # relative to the cruise directory, or absolute, may be a mount
+poll_s = 2.0         # how often the folder is checked
+settle_s = 4.0       # a new or changed file is read once its size has held this long
+cache_mb = 512       # memory for grid slices held for rendering
+max_steps = 200      # longest time or level axis accepted
+```
+
+```
+layers/
+  cable/manifest.toml      # a features layer, as before
+  mb-day3.nc               # a grid layer named mb-day3
+  mb-day3.toml             # its optional sidecar
+  sst-cmems.nc             # a grid layer with a time axis, no sidecar
+```
+
+The reader finds latitude and longitude by their attributes (`standard_name`, `axis`, `units`)
+and then by the names `lat`, `latitude`, `nav_lat` and `lon`, `longitude`, `nav_lon`, accepts
+longitudes in 0 to 360, and takes the first variable on both coordinates. Every further
+dimension becomes a stepper, defaulting to the last time step and the first level. Without a
+sidecar the colormap is viridis, the range the 2nd to 98th percentile of the default slice,
+the opacity 0.7, the title and unit from the variable's attributes. A file the reader cannot
+show is listed with the reason. Projected grids (UTM) are not read, so regrid to latitude and
+longitude first. The sidecar, every key optional:
+
+```toml
+title = "Multibeam day 3"
+var = "depth"               # variable in the file
+cmap = "Blues_r"            # any matplotlib colormap, "_r" reverses
+vmin = -4500
+vmax = -1500
+unit = "m"
+opacity = 1.0               # default 0.7
+footprint = false           # dashed outline of the extent, default true
+interp = "nearest"          # or "linear", the default
+```
+
+From Python and the shell:
+
+```python
+from modcruise import publish_grid
+
+publish_grid(
+    ds.depth,
+    "/mnt/share/layers",
+    "mb-day3",
+    title="Multibeam day 3",
+    cmap="Blues_r",
+    vmin=-4500,
+    vmax=-1500,
+    unit="m",
+    opacity=1.0,
+)
+```
+
+```sh
+uv run modcruise publish grid JC2611 sst.nc --title "SST (CMEMS)"   # copies the file, writes the sidecar
+uv run modcruise layers JC2611                                        # the folder as the server sees it
+```
+
+The first argument is a cruise directory or the layers folder itself. The helper checks the
+file with the same reader before it lands in the folder and raises in the notebook when it
+would be listed as an error. The server copies each settled file into `cache/layers/` and
+renders tiles from the copy, so overwriting a file in place is safe. A change is detected by
+file time and size: a rewrite with the same size in the same second is picked up on the next
+server start or `modcruise layers`.
