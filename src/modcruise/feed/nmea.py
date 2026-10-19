@@ -1,0 +1,168 @@
+"""NMEA 0183 sentence parsing and merging into position records.
+
+GGA and RMC give time and position (RMC also date, speed, and course), VTG speed
+and course, HDT heading, DPT depth. A record is produced on each position
+sentence with the latest values of the others.
+"""
+
+from collections.abc import Callable
+from datetime import UTC, date, datetime, time, timedelta
+
+from modcruise.feed import PositionRecord
+
+# Minimum field counts after the sentence type, per type we read.
+MIN_FIELDS = {"GGA": 10, "RMC": 10, "VTG": 8, "HDT": 2, "DPT": 2}
+
+
+def _checksum_ok(body: str, given: str) -> bool:
+    cs = 0
+    for ch in body:
+        cs ^= ord(ch)
+    try:
+        return cs == int(given[:2], 16)
+    except ValueError:
+        return False
+
+
+def parse_line(line: str) -> tuple[str, list[str]] | None:
+    """Split one sentence into its type (without the talker) and its fields.
+
+    Returns ``None`` for a line without ``$``, a wrong checksum when ``*`` is
+    present, or fewer fields than the type needs.
+    """
+    line = line.strip()
+    if not line.startswith("$"):
+        return None
+    body = line[1:]
+    if "*" in body:
+        body, _, given = body.partition("*")
+        if not _checksum_ok(body, given):
+            return None
+    parts = body.split(",")
+    head = parts[0]
+    if len(head) < 3:
+        return None
+    kind = head[-3:]
+    fields = parts[1:]
+    if len(fields) < MIN_FIELDS.get(kind, 0):
+        return None
+    return kind, fields
+
+
+def _coord(value: str, hemi: str, width: int) -> float | None:
+    """``ddmm.mmmm`` (width 2) or ``dddmm.mmmm`` (width 3) with a hemisphere letter."""
+    if not value or not hemi:
+        return None
+    try:
+        deg = float(value[:width])
+        minutes = float(value[width:])
+    except ValueError:
+        return None
+    out = deg + minutes / 60.0
+    return -out if hemi in ("S", "W") else out
+
+
+def _hms(value: str) -> time | None:
+    if len(value) < 6:
+        return None
+    try:
+        h, m = int(value[0:2]), int(value[2:4])
+        s = float(value[4:])
+    except ValueError:
+        return None
+    whole = int(s)
+    return time(h, m, whole, int(round((s - whole) * 1e6)))
+
+
+def _float(value: str) -> float | None:
+    try:
+        return float(value) if value else None
+    except ValueError:
+        return None
+
+
+class Merger:
+    """Combine sentences of several types into position records.
+
+    Parameters
+    ----------
+    sentences : list of str
+        Sentence types to read; others are ignored.
+    date : callable, optional
+        Gives today's UTC date for GGA when no RMC has supplied one.
+    """
+
+    def __init__(self, sentences: list[str], date: Callable[[], date] | None = None) -> None:
+        self.sentences = set(sentences)
+        self._date = date or (lambda: datetime.now(UTC).date())
+        self.sog_kn: float | None = None
+        self.cog: float | None = None
+        self.heading: float | None = None
+        self.depth_m: float | None = None
+        self.rmc_date: date | None = None
+
+    def feed(self, line: str) -> PositionRecord | None:
+        parsed = parse_line(line)
+        if parsed is None:
+            return None
+        kind, f = parsed
+        if kind not in self.sentences:
+            return None
+        if kind == "VTG":
+            if f[0]:
+                self.cog = _float(f[0])
+            if f[4]:
+                self.sog_kn = _float(f[4])
+            return None
+        if kind == "HDT":
+            if f[0]:
+                self.heading = _float(f[0])
+            return None
+        if kind == "DPT":
+            if f[0]:
+                self.depth_m = _float(f[0])
+            return None
+        if kind == "GGA":
+            if f[5] in ("", "0"):
+                return None
+            lat, lon = _coord(f[1], f[2], 2), _coord(f[3], f[4], 3)
+            clock = _hms(f[0])
+            if lat is None or lon is None or clock is None:
+                return None
+            day = self.rmc_date or self._date()
+            return self._record(day, clock, lat, lon, "GGA")
+        if kind == "RMC":
+            if f[1] != "A":
+                return None
+            lat, lon = _coord(f[2], f[3], 2), _coord(f[4], f[5], 3)
+            clock = _hms(f[0])
+            if lat is None or lon is None or clock is None:
+                return None
+            if f[6]:
+                self.sog_kn = _float(f[6])
+            if f[7]:
+                self.cog = _float(f[7])
+            if len(f[8]) == 6:
+                try:
+                    self.rmc_date = date(2000 + int(f[8][4:6]), int(f[8][2:4]), int(f[8][0:2]))
+                except ValueError:
+                    pass
+            day = self.rmc_date or self._date()
+            return self._record(day, clock, lat, lon, "RMC")
+        return None
+
+    def _record(self, day: date, clock: time, lat: float, lon: float, kind: str) -> PositionRecord:
+        t = datetime.combine(day, clock, tzinfo=UTC)
+        # A fix stamped just before midnight that arrives after it belongs to yesterday.
+        if self.rmc_date is None and (t - datetime.now(UTC)) > timedelta(hours=12):
+            t -= timedelta(days=1)
+        return PositionRecord(
+            time=t,
+            lat=lat,
+            lon=lon,
+            sog_kn=self.sog_kn,
+            cog=self.cog,
+            heading=self.heading,
+            depth_m=self.depth_m,
+            source=f"udp:{kind}",
+        )

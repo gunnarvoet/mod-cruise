@@ -1,0 +1,71 @@
+import asyncio
+import socket
+from datetime import UTC, date, datetime
+
+import pytest
+
+from modcruise.feed.nmea import Merger, parse_line
+from modcruise.feed.udp import listen
+
+GGA = "$GPGGA,143207.00,3241.2000,N,01652.8000,W,1,09,0.9,12.3,M,45.0,M,,*"
+RMC_OK = "$GPRMC,143208.00,A,3241.2000,N,01652.8000,W,9.8,284.5,261025,,,A"
+RMC_VOID = "$GPRMC,143207.00,V,3241.2000,N,01652.8000,W,9.8,284.5,261025,,,A"
+
+
+def with_checksum(s):
+    body = s[1 : s.index("*")]
+    cs = 0
+    for ch in body:
+        cs ^= ord(ch)
+    return f"${body}*{cs:02X}"
+
+
+def test_parse_line_checksum_and_fields():
+    assert parse_line(with_checksum(GGA))[0] == "GGA"
+    good = with_checksum(GGA)
+    bad = good[:-1] + ("0" if good[-1] != "0" else "1")
+    assert parse_line(bad) is None  # wrong checksum
+    assert parse_line("$GPGGA,143207.00,3241.2000") is None  # truncated
+    assert parse_line("GPGGA,1,2,3") is None  # no $
+    assert parse_line("$HEHDT,285.0,T") == ("HDT", ["285.0", "T"])
+
+
+def test_merger_merges_position_speed_heading_depth():
+    m = Merger(["GGA", "RMC", "VTG", "HDT", "DPT"], date=lambda: date(2025, 10, 26))
+    assert m.feed("$HEHDT,285.0,T") is None
+    assert m.feed("$GPVTG,284.5,T,,M,9.8,N,18.1,K") is None
+    assert m.feed("$SDDPT,4120.0,0.0") is None
+    r = m.feed(with_checksum(GGA))
+    assert (r.lat, r.lon) == pytest.approx((32.6867, -16.88), abs=1e-4)
+    assert r.time == datetime(2025, 10, 26, 14, 32, 7, tzinfo=UTC)
+    assert (r.sog_kn, r.cog, r.heading, r.depth_m) == (9.8, 284.5, 285.0, 4120.0)
+    assert r.source == "udp:GGA"
+
+
+def test_merger_rmc_sets_date_and_drops_void():
+    m = Merger(["GGA", "RMC"])
+    assert m.feed(RMC_VOID) is None
+    r = m.feed(RMC_OK)
+    assert r.time.date() == date(2025, 10, 26) and r.sog_kn == 9.8 and r.source == "udp:RMC"
+    assert m.feed(with_checksum(GGA)).time.date() == date(2025, 10, 26)
+
+
+def test_merger_ignores_types_not_listed_and_empty_fields():
+    m = Merger(["GGA"])
+    assert m.feed(RMC_OK) is None
+    assert m.feed("$GPGGA,143207.00,,,,,1,09,0.9,12.3,M,45.0,M,,") is None  # empty lat
+    assert m.feed("$GPGGA,143207.00,3241.2000,N,01652.8000,W,0,09,0.9,12.3,M,45.0,M,,") is None
+
+
+async def test_udp_listen_yields_records():
+    gen = listen("127.0.0.1", 0, ["GGA", "HDT"])
+    first = asyncio.ensure_future(gen.__anext__())
+    await asyncio.sleep(0.05)
+    port = gen.port
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    payload = b"garbage\r\n$HEHDT,285.0,T\r\n" + with_checksum(GGA).encode() + b"\r\n"
+    sock.sendto(payload, ("127.0.0.1", port))
+    r = await asyncio.wait_for(first, 2)
+    assert r.heading == 285.0 and r.lat == pytest.approx(32.6867, abs=1e-4)
+    await gen.aclose()
+    sock.close()
