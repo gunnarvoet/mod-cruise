@@ -1,0 +1,316 @@
+"""The layer registry: the drop folder polled, grid files copied and opened, tiles served.
+
+One `LayerRegistry` per server. `scan` is one synchronous pass over the folder and
+runs in a worker thread; `poll_once` wraps it and publishes the ``layers`` event on
+the event loop, where the subscriber queues live. Entries are replaced by
+assignment, never mutated, so a request on another thread sees the old or the
+new one.
+"""
+
+import asyncio
+import os
+import shutil
+import sys
+import time
+import tomllib
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Literal
+
+from modcruise.grid import NAME_RE, GridError, GridFile, load_sidecar, parse_sel
+from modcruise.gridtiles import (
+    TRANSPARENT_TILE,
+    SliceCache,
+    grid_stops,
+    render_tile,
+    tile_intersects,
+    value_at,
+)
+from modcruise.models import LayersConfig
+
+Status = Literal["preparing", "ready", "error"]
+
+
+@dataclass(frozen=True)
+class GridEntry:
+    """One grid file as the registry knows it."""
+
+    name: str
+    status: Status
+    error: str | None
+    stamp: str
+    dir: Path
+    """The cache directory of this stamp: the copied file and the rendered tiles."""
+    file: GridFile | None
+
+
+def entry_payload(e: GridEntry) -> dict:
+    """The JSON object of a grid entry for the layer list."""
+    if e.status != "ready" or e.file is None:
+        return {
+            "name": e.name,
+            "kind": "grid",
+            "status": e.status,
+            "error": e.error,
+            "title": e.name,
+        }
+    i = e.file.info
+    w, s, east, n = i.bounds
+    footprint = None
+    if i.footprint:
+        footprint = {
+            "type": "Polygon",
+            "coordinates": [[[w, s], [east, s], [east, n], [w, n], [w, s]]],
+        }
+    return {
+        "name": e.name,
+        "kind": "grid",
+        "status": "ready",
+        "error": None,
+        "title": i.title,
+        "unit": i.unit,
+        "stops": grid_stops(i.cmap),
+        "vmin": i.vmin,
+        "vmax": i.vmax,
+        "opacity": i.opacity,
+        "interp": i.interp,
+        "footprint": footprint,
+        "bounds": list(i.bounds),
+        "dims": [{"name": d.name, "labels": d.labels, "default": d.default} for d in i.dims],
+        "maxzoom": i.maxzoom,
+        "stamp": e.stamp,
+    }
+
+
+def features_list(layers_dir: Path) -> list[dict]:
+    """The features layers: every directory with a ``manifest.toml``, in name order."""
+    out = []
+    if not layers_dir.is_dir():
+        return out
+    for d in sorted(layers_dir.iterdir()):
+        m = d / "manifest.toml"
+        if not d.is_dir() or not m.is_file():
+            continue
+        with open(m, "rb") as fh:
+            meta = tomllib.load(fh)
+        out.append({"name": d.name, "kind": meta.get("kind"), "title": meta.get("title")})
+    return out
+
+
+def _iso(t: datetime | None) -> str | None:
+    return None if t is None else t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class LayerRegistry:
+    """Entries for the grid files in the layers folder, with their tiles and values.
+
+    Parameters
+    ----------
+    publish : callable, optional
+        ``publish(event, data)`` called by `poll_once` on the event loop when the
+        listing changed. `scan` never calls it.
+    clock : callable
+        Monotonic seconds, for the settle rule. Tests pass a fake.
+    """
+
+    def __init__(
+        self,
+        layers_dir: Path,
+        cache_dir: Path,
+        config: LayersConfig,
+        publish: Callable[[str, dict], None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.layers_dir = Path(layers_dir)
+        self.cache_dir = Path(cache_dir)
+        self.config = config
+        self.publish = publish
+        self.clock = clock
+        self.folder_ok = True
+        self.last_scan: datetime | None = None
+        self.slices = SliceCache(config.cache_mb * 2**20)
+        self._entries: dict[str, GridEntry] = {}
+        self._seen: dict[str, tuple[str, float]] = {}
+        self._feature_stamps: tuple = ()
+        self._features: list[dict] = []
+
+    # scanning ---------------------------------------------------------------
+
+    def _stamps(self) -> tuple[dict[str, tuple[str, Path, Path]], tuple, set[str]]:
+        grids: dict[str, tuple[str, Path, Path]] = {}
+        feats = []
+        dirs: set[str] = set()
+        for p in sorted(self.layers_dir.iterdir()):
+            if p.is_dir():
+                dirs.add(p.name)
+                m = p / "manifest.toml"
+                if m.is_file():
+                    feats.append((p.name, m.stat().st_mtime_ns))
+                continue
+            if not p.is_file() or p.suffix != ".nc":
+                continue
+            st = p.stat()
+            sidecar = p.with_suffix(".toml")
+            try:
+                sst = sidecar.stat()
+                side = f"{sst.st_mtime_ns}-{sst.st_size}"
+            except FileNotFoundError:
+                side = "none"
+            grids[p.stem] = (f"{st.st_mtime_ns}-{st.st_size}-{side}", p, sidecar)
+        return grids, tuple(feats), dirs
+
+    def scan(self, force: bool = False) -> bool:
+        """One pass over the folder. Returns whether the listing changed.
+
+        A new or changed file is read once its stamp has held for ``settle_s``
+        (at once with ``force``). A folder that cannot be listed keeps every entry.
+        """
+        now = self.clock()
+        try:
+            grids, feats, dirs = self._stamps()
+        except OSError:
+            changed = self.folder_ok
+            self.folder_ok = False
+            return changed
+        changed = not self.folder_ok
+        self.folder_ok = True
+        self.last_scan = datetime.now(UTC)
+        if feats != self._feature_stamps:
+            self._feature_stamps = feats
+            self._features = features_list(self.layers_dir)
+            changed = True
+        for name in list(self._entries):
+            if name not in grids:
+                self._remove(name)
+                changed = True
+        for name in list(self._seen):
+            if name not in grids:
+                del self._seen[name]
+        for name, (stamp, path, sidecar) in grids.items():
+            entry = self._entries.get(name)
+            if entry is not None and entry.stamp == stamp:
+                continue
+            seen = self._seen.get(name)
+            if seen is None or seen[0] != stamp:
+                seen = (stamp, now)
+                self._seen[name] = seen
+            if not force and now - seen[1] < self.config.settle_s:
+                continue
+            self._load(name, stamp, path, sidecar, shared=name in dirs)
+            changed = True
+        return changed
+
+    def _load(self, name: str, stamp: str, path: Path, sidecar: Path, shared: bool) -> None:
+        d = self.cache_dir / name / stamp
+        if name not in self._entries:
+            self._entries[name] = GridEntry(name, "preparing", None, stamp, d, None)
+        if shared:
+            entry = GridEntry(
+                name, "error", f"{name}: a directory and a file share this name", stamp, d, None
+            )
+        elif not NAME_RE.match(name):
+            entry = GridEntry(
+                name,
+                "error",
+                f"{name}: layer names use letters, digits, '_', '.', '-'",
+                stamp,
+                d,
+                None,
+            )
+        else:
+            try:
+                d.mkdir(parents=True, exist_ok=True)
+                part = d / "grid.nc.part"
+                shutil.copyfile(path, part)
+                os.replace(part, d / "grid.nc")
+                file = GridFile.open(
+                    d / "grid.nc", name, load_sidecar(sidecar), self.config.max_steps
+                )
+                entry = GridEntry(name, "ready", None, stamp, d, file)
+            except (GridError, OSError) as e:
+                entry = GridEntry(name, "error", str(e), stamp, d, None)
+        self._entries[name] = entry
+        self.slices.drop((name,))
+        parent = self.cache_dir / name
+        if parent.is_dir():
+            for other in parent.iterdir():
+                if other.is_dir() and other.name != stamp:
+                    shutil.rmtree(other, ignore_errors=True)
+
+    def _remove(self, name: str) -> None:
+        self._entries.pop(name, None)
+        self.slices.drop((name,))
+        shutil.rmtree(self.cache_dir / name, ignore_errors=True)
+
+    async def poll_once(self) -> bool:
+        """Scan in a worker thread, then publish the listing on the loop if it changed."""
+        changed = await asyncio.to_thread(self.scan)
+        if changed and self.publish is not None:
+            self.publish("layers", self.listing())
+        return changed
+
+    async def run(self) -> None:
+        """Poll every ``poll_s`` for the life of the server."""
+        while True:
+            try:
+                await self.poll_once()
+            except Exception as e:  # noqa: BLE001 - a bad scan must not end the poller
+                print(f"warning: layers scan failed: {e}", file=sys.stderr)
+            await asyncio.sleep(self.config.poll_s)
+
+    # reading ----------------------------------------------------------------
+
+    def listing(self) -> dict:
+        """The layer list of every kind plus the folder state."""
+        layers = list(self._features) + [entry_payload(e) for e in self._entries.values()]
+        layers.sort(key=lambda e: e["name"])
+        return {
+            "layers": layers,
+            "folder": {"ok": self.folder_ok, "last_scan": _iso(self.last_scan)},
+        }
+
+    def entry(self, name: str) -> GridEntry | None:
+        return self._entries.get(name)
+
+    def _ready(self, name: str, sel: str) -> tuple[GridEntry, tuple[int, ...]] | None:
+        e = self._entries.get(name)
+        if e is None or e.status != "ready" or e.file is None:
+            return None
+        try:
+            return e, parse_sel(sel, e.file.info)
+        except ValueError:
+            return None
+
+    def tile(self, name: str, sel: str, z: int, x: int, y: int) -> bytes | None:
+        """The PNG tile, rendered on first request and kept on disk. ``None`` when unknown."""
+        hit = self._ready(name, sel)
+        if hit is None:
+            return None
+        e, s = hit
+        info = e.file.info
+        if not tile_intersects(z, x, y, info.bounds):
+            return TRANSPARENT_TILE
+        p = e.dir / "tiles" / sel / str(z) / str(x) / f"{y}.png"
+        if p.is_file():
+            return p.read_bytes()
+        window = self.slices.get((name, e.stamp, s), lambda: e.file.slice(s))
+        png = render_tile(window, z, x, y, info)
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_suffix(f".{os.getpid()}.part")
+            tmp.write_bytes(png)
+            os.replace(tmp, p)
+        except OSError:
+            pass
+        return png
+
+    def value(self, name: str, sel: str, lat: float, lon: float) -> float | None:
+        """The value of a ready layer at a point, ``None`` outside, on nodata, or unknown."""
+        hit = self._ready(name, sel)
+        if hit is None:
+            return None
+        e, s = hit
+        window = self.slices.get((name, e.stamp, s), lambda: e.file.slice(s))
+        return value_at(window, lat, lon, e.file.info.interp)

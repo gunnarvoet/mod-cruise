@@ -136,6 +136,10 @@ class LiveState:
         for q in self._subscribers:
             q.put_nowait({"event": event, "data": data})
 
+    def publish(self, event: str, data: dict) -> None:
+        """Send an event to every subscriber. Call it on the event loop thread only."""
+        self._publish(event, data)
+
     # state ----------------------------------------------------------------
 
     def age_s(self) -> float | None:
