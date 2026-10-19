@@ -1,11 +1,14 @@
 # Grid layers: design
 
 Date: 2026-10-19
-Status: implemented 2026-10-19 on branch feature/grid-layers. Two rulings changed a statement
-below: `GET /api/layers` runs a non-forced scan before listing, so a layer this process just
-wrote is visible on the next read; and `publish_grid` writes `var` into the sidecar like any
-other given key, since the server needs it to pick the variable. The ``layers`` event is
-published from the event loop by `poll_once`, never from the scan thread.
+Status: implemented 2026-10-19 on branch feature/grid-layers. Rulings that changed a
+statement below. `publish_grid` writes `var` into the sidecar like any other given key, since
+the server needs it to pick the variable. The ``layers`` event is published from the event
+loop by `poll_once`, never from the scan thread. `PUT /api/layers/scratch` runs a scan after
+writing, so the scratch layer is listed on the next read, while `GET /api/layers` never scans.
+The `preparing` status exists in the registry but is not observable, because a file is copied
+and opened inside one scan pass. A broken features ``manifest.toml`` is listed with its error
+instead of aborting the scan.
 Builds on: `docs/specs/2026-10-19-cruise-tool-design.md` (approved, "Layers" and "Accounts"),
 `docs/specs/2026-10-19-shore-editor-design.md` and `docs/specs/2026-10-19-ship-mode-design.md`
 (both implemented on `main`).

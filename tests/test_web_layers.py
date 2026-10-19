@@ -47,6 +47,12 @@ def test_values(grid_client):
     assert r.json()["mb"] == pytest.approx(-1500 - 10000 * 0.15, abs=1.0)
 
 
+def test_list_route_never_scans(grid_client):
+    # a dead mount must not stall the list: the route reports the last scan only
+    grid_client.app.state.registry.scan = lambda *a, **k: pytest.fail("the list route scanned")
+    assert grid_client.get("/api/layers").json()["folder"]["ok"]
+
+
 def test_layers_dir_setting_is_honored(cruise_dir, sst_file, tmp_path):
     share = tmp_path / "share"
     share.mkdir()

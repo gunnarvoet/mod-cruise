@@ -148,6 +148,27 @@ def test_degenerate_grid_is_an_error(tmp_path):
         GridFile.open(_write(tmp_path, lat=np.array([30.0])), "d", GridSidecar())
 
 
+def test_string_variable_is_a_grid_error(tmp_path):
+    lat, lon = np.arange(30.0, 33.0), np.arange(-20.0, -16.0)
+    names = np.full((3, 4), "abc", dtype="<U3")
+    ds = xr.Dataset({"label": (("lat", "lon"), names)}, coords={"lat": lat, "lon": lon})
+    p = tmp_path / "s.nc"
+    ds.to_netcdf(p)
+    with pytest.raises(GridError, match="s: "):
+        GridFile.open(p, "s", GridSidecar())
+
+
+def test_scalar_valid_range_is_ignored(tmp_path):
+    lat, lon = np.arange(30.0, 33.0), np.arange(-20.0, -16.0)
+    ds = xr.Dataset(
+        {"v": (("lat", "lon"), np.ones((3, 4)), {"valid_range": 5.0})},
+        coords={"lat": lat, "lon": lon},
+    )
+    p = tmp_path / "r.nc"
+    ds.to_netcdf(p)
+    assert GridFile.open(p, "r", GridSidecar()).slice(()).z[0, 0] == 1.0
+
+
 def test_sidecar_range_order_is_an_error():
     with pytest.raises(ValidationError, match="vmin must be below vmax"):
         GridSidecar(vmin=5, vmax=5)

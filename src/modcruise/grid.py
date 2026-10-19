@@ -284,14 +284,20 @@ class GridFile:
         path = Path(path)
         try:
             ds = xr.open_dataset(path)
-        except (ValueError, OSError, KeyError) as e:
+        except Exception as e:
             first = str(e).splitlines()[0] if str(e) else type(e).__name__
             raise GridError(f"{name}: {first[:200]}") from e
+        # Any failure past this point is the file's problem and becomes an error row;
+        # a colleague's odd file must never take the scan or the server down.
         try:
             return cls._build(ds, path, name, sidecar, max_steps)
         except GridError:
             ds.close()
             raise
+        except Exception as e:
+            ds.close()
+            first = str(e).splitlines()[0] if str(e) else ""
+            raise GridError(f"{name}: {type(e).__name__}: {first[:200]}") from e
 
     @classmethod
     def _build(
@@ -348,8 +354,9 @@ class GridFile:
 
         a = da.attrs
         valid_min, valid_max = None, None
-        if "valid_range" in a and len(a["valid_range"]) == 2:
-            valid_min, valid_max = float(a["valid_range"][0]), float(a["valid_range"][1])
+        vr = a.get("valid_range")
+        if vr is not None and np.ndim(vr) == 1 and len(vr) == 2:
+            valid_min, valid_max = float(vr[0]), float(vr[1])
         if "valid_min" in a:
             valid_min = float(a["valid_min"])
         if "valid_max" in a:

@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from modcruise.grid import NAME_RE, GridError, GridFile, load_sidecar, parse_sel
+from modcruise.grid import NAME_RE, GridFile, load_sidecar, parse_sel
 from modcruise.gridtiles import (
     TRANSPARENT_TILE,
     SliceCache,
@@ -94,8 +94,20 @@ def features_list(layers_dir: Path) -> list[dict]:
         m = d / "manifest.toml"
         if not d.is_dir() or not m.is_file():
             continue
-        with open(m, "rb") as fh:
-            meta = tomllib.load(fh)
+        try:
+            with open(m, "rb") as fh:
+                meta = tomllib.load(fh)
+        except (tomllib.TOMLDecodeError, OSError) as e:
+            # a broken manifest is listed with its reason and never aborts the scan
+            out.append(
+                {
+                    "name": d.name,
+                    "kind": "features",
+                    "title": d.name,
+                    "error": f"{d.name}/manifest.toml: {e}",
+                }
+            )
+            continue
         out.append({"name": d.name, "kind": meta.get("kind"), "title": meta.get("title")})
     return out
 
@@ -187,15 +199,19 @@ class LayerRegistry:
             self._feature_stamps = feats
             self._features = features_list(self.layers_dir)
             changed = True
-        for name in list(self._entries):
+        # The scan works on a copy and assigns it at the end, so listing() and the
+        # request threads iterate a dict that never changes size under them.
+        entries = dict(self._entries)
+        for name in list(entries):
             if name not in grids:
+                del entries[name]
                 self._remove(name)
                 changed = True
         for name in list(self._seen):
             if name not in grids:
                 del self._seen[name]
         for name, (stamp, path, sidecar) in grids.items():
-            entry = self._entries.get(name)
+            entry = entries.get(name)
             if entry is not None and entry.stamp == stamp:
                 continue
             seen = self._seen.get(name)
@@ -204,26 +220,22 @@ class LayerRegistry:
                 self._seen[name] = seen
             if not force and now - seen[1] < self.config.settle_s:
                 continue
-            self._load(name, stamp, path, sidecar, shared=name in dirs)
+            entries[name] = self._load(name, stamp, path, sidecar, shared=name in dirs)
             changed = True
+        if changed:
+            self._entries = entries
         return changed
 
-    def _load(self, name: str, stamp: str, path: Path, sidecar: Path, shared: bool) -> None:
+    def _load(self, name: str, stamp: str, path: Path, sidecar: Path, shared: bool) -> GridEntry:
+        """Copy, open, and check one file; the entry that replaces the old one."""
+        if not NAME_RE.match(name):
+            # never derive a cache path from a stem like ".." or "."
+            msg = f"{name}: layer names use letters, digits, '_', '.', '-'"
+            return GridEntry(name, "error", msg, stamp, self.cache_dir, None)
         d = self.cache_dir / name / stamp
-        if name not in self._entries:
-            self._entries[name] = GridEntry(name, "preparing", None, stamp, d, None)
         if shared:
             entry = GridEntry(
                 name, "error", f"{name}: a directory and a file share this name", stamp, d, None
-            )
-        elif not NAME_RE.match(name):
-            entry = GridEntry(
-                name,
-                "error",
-                f"{name}: layer names use letters, digits, '_', '.', '-'",
-                stamp,
-                d,
-                None,
             )
         else:
             try:
@@ -235,20 +247,20 @@ class LayerRegistry:
                     d / "grid.nc", name, load_sidecar(sidecar), self.config.max_steps
                 )
                 entry = GridEntry(name, "ready", None, stamp, d, file)
-            except (GridError, OSError) as e:
+            except Exception as e:  # noqa: BLE001 - one bad file never stops the scan
                 entry = GridEntry(name, "error", str(e), stamp, d, None)
-        self._entries[name] = entry
         self.slices.drop((name,))
         parent = self.cache_dir / name
         if parent.is_dir():
             for other in parent.iterdir():
                 if other.is_dir() and other.name != stamp:
                     shutil.rmtree(other, ignore_errors=True)
+        return entry
 
     def _remove(self, name: str) -> None:
-        self._entries.pop(name, None)
         self.slices.drop((name,))
-        shutil.rmtree(self.cache_dir / name, ignore_errors=True)
+        if NAME_RE.match(name):
+            shutil.rmtree(self.cache_dir / name, ignore_errors=True)
 
     async def poll_once(self) -> bool:
         """Scan in a worker thread, then publish the listing on the loop if it changed."""

@@ -80,6 +80,26 @@ def test_nodata_is_transparent_and_nearest_vs_linear():
     assert isinstance(png, bytes) and png is not TRANSPARENT_TILE
 
 
+def test_cache_loads_once_under_concurrent_misses():
+    import threading
+    import time
+
+    c = SliceCache(max_bytes=10 * _window().z.nbytes)
+    loads = []
+
+    def slow_load():
+        loads.append(1)
+        time.sleep(0.2)
+        return _window()
+
+    threads = [threading.Thread(target=lambda: c.get(("g", "s", 0), slow_load)) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(loads) == 1
+
+
 def test_grid_stops_and_cache():
     stops = grid_stops("viridis", 4)
     assert [s[0] for s in stops] == [0, 1 / 3, 2 / 3, 1] and stops[0][1] == "#440154"

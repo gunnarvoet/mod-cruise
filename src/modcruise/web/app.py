@@ -378,9 +378,8 @@ def create_app(cruise_dir: Path) -> FastAPI:
 
     @app.get("/api/layers")
     def list_layers():
-        # A non-forced scan is a handful of stats when nothing changed, and it makes a
-        # layer written by this process (the scratch layer) visible on the next read.
-        registry.scan()
+        # The last scan's view only: a scan here would block on a dead mount or a
+        # large copy, and the spec wants the folder reported unreachable instead.
         return registry.listing()
 
     @app.get("/api/layers/value")
@@ -418,6 +417,7 @@ def create_app(cruise_dir: Path) -> FastAPI:
         d.mkdir(parents=True, exist_ok=True)
         _write_toml({"kind": "features", "title": "Scratch"}, d / "manifest.toml")
         (d / "features.geojson").write_text(json.dumps(fc, indent=1))
+        registry.scan()  # the layer this process just wrote is listed on the next read
         return {"ok": True}
 
     @app.get("/api/colormaps")

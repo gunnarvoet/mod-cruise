@@ -138,6 +138,44 @@ def test_stamp_is_mtime_and_size(tmp_path, sst_file):
     assert r.entry("s").stamp == f"7-{dst.stat().st_size}-none"
 
 
+def test_broken_manifest_does_not_abort_the_scan(tmp_path, sst_file):
+    r, _ = _registry(tmp_path, lambda: 0.0, settle_s=0.0)
+    (tmp_path / "layers" / "a-cable").mkdir(parents=True)
+    (tmp_path / "layers" / "a-cable" / "manifest.toml").write_text("kind = [broken\n")
+    shutil.copyfile(sst_file, tmp_path / "layers" / "sst.nc")
+    assert r.scan() is True
+    by = {e["name"]: e for e in r.listing()["layers"]}
+    assert by["sst"]["status"] == "ready"
+    assert by["a-cable"]["kind"] == "features" and "manifest.toml" in by["a-cable"]["error"]
+
+
+def test_scan_swaps_the_entries_dict(tmp_path, sst_file):
+    # listing() iterates the dict the scan thread may be mutating; a scan builds a new
+    # dict and assigns it, so an iteration in another thread never sees it change size
+    r, _ = _registry(tmp_path, lambda: 0.0, settle_s=0.0)
+    (tmp_path / "layers").mkdir()
+    shutil.copyfile(sst_file, tmp_path / "layers" / "s.nc")
+    before = r._entries
+    assert r.scan() is True and r._entries is not before
+    unchanged = r._entries
+    assert r.scan() is False and r._entries is unchanged
+
+
+def test_bad_stem_never_touches_the_cache(tmp_path, sst_file):
+    r, _ = _registry(tmp_path, lambda: 0.0, settle_s=0.0)
+    (tmp_path / "layers").mkdir()
+    shutil.copyfile(sst_file, tmp_path / "layers" / "sst.nc")
+    r.scan()
+    assert (tmp_path / "cache" / "sst").is_dir()
+    shutil.copyfile(sst_file, tmp_path / "layers" / "...nc")  # stem is ".."
+    shutil.copyfile(sst_file, tmp_path / "layers" / "..nc")  # stem is "."
+    assert r.scan() is True
+    assert (tmp_path / "cache" / "sst" / r.entry("sst").stamp / "grid.nc").is_file()
+    assert r.tile("sst", "2", 5, 14, 12) is not None
+    bad = [e for e in r.listing()["layers"] if e["name"] in ("..", ".")]
+    assert len(bad) == 2 and all(e["status"] == "error" for e in bad)
+
+
 async def test_run_polls_and_publishes(tmp_path, sst_file):
     r, events = _registry(tmp_path, time.monotonic, settle_s=0.0, poll_s=0.05)
     (tmp_path / "layers").mkdir()

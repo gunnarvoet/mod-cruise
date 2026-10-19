@@ -87,26 +87,37 @@ class SliceCache:
         self.bytes_used = 0
         self._items: OrderedDict[tuple, Window] = OrderedDict()
         self._lock = threading.Lock()
+        self._loading: dict[tuple, threading.Lock] = {}
 
     def get(self, key: tuple, load: Callable[[], Window]) -> Window:
-        """The window for ``key``, loading and keeping it when absent."""
+        """The window for ``key``, loading and keeping it when absent.
+
+        Concurrent misses on one key (a burst of tile requests for a layer that just
+        appeared) wait for the first load instead of each loading the slice.
+        """
         with self._lock:
             w = self._items.get(key)
             if w is not None:
                 self._items.move_to_end(key)
                 return w
-        w = load()
-        size = int(w.z.nbytes)
-        if size > self.max_bytes:
-            return w
-        with self._lock:
-            if key in self._items:
-                return self._items[key]
-            while self._items and self.bytes_used + size > self.max_bytes:
-                _, old = self._items.popitem(last=False)
-                self.bytes_used -= int(old.z.nbytes)
-            self._items[key] = w
-            self.bytes_used += size
+            gate = self._loading.setdefault(key, threading.Lock())
+        with gate:
+            with self._lock:
+                w = self._items.get(key)
+                if w is not None:
+                    self._items.move_to_end(key)
+                    return w
+            w = load()
+            size = int(w.z.nbytes)
+            with self._lock:
+                self._loading.pop(key, None)
+                if size > self.max_bytes:
+                    return w
+                while self._items and self.bytes_used + size > self.max_bytes:
+                    _, old = self._items.popitem(last=False)
+                    self.bytes_used -= int(old.z.nbytes)
+                self._items[key] = w
+                self.bytes_used += size
         return w
 
     def drop(self, prefix: tuple) -> None:
