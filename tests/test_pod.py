@@ -1,0 +1,68 @@
+from datetime import UTC, date, datetime
+
+from modcruise import models as m
+from modcruise.pod import plan_of_day
+from modcruise.schedule import compute_schedule
+
+
+def _plan(depart=datetime(2027, 3, 1, 22, tzinfo=UTC)):
+    return m.Plan(
+        items=[
+            m.Port(id="p0", name="P", position=m.Position(lat=0, lon=0), depart=depart),
+            m.Station(
+                id="s01",
+                name="S01",
+                position=m.Position(lat=1, lon=0),
+                depth=1010,
+                work=[m.WorkBlock(kind="ctd")],
+            ),
+            m.Port(id="p1", name="P", position=m.Position(lat=0, lon=0)),
+        ]
+    )
+
+
+def test_rows_in_window_with_transits():
+    plan = _plan()
+    rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 12.0, "dm", -1.0)
+    assert [r.label for r in rows] == ["→", "S01", "→", "P"]
+    assert rows[0].transit and rows[0].work == "transit 60 nm"
+    assert rows[1].work == "CTD to 1000 m"
+    assert rows[1].lat == "01° 00.00' N" and rows[1].depth == "1010 m"
+
+
+def test_departure_row_excluded_before_window():
+    plan = _plan()
+    rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 12.0, "decimal", -1.0)
+    assert all(r.item_id != "p0" for r in rows)
+
+
+def test_lookahead_includes_next_day_item():
+    # depart at 20:00Z March 2: S01 arrives 02:00Z March 3, inside a 12 h lookahead past 01:00Z
+    plan = _plan(depart=datetime(2027, 3, 2, 20, tzinfo=UTC))
+    rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 12.0, "decimal", -1.0)
+    assert "S01" in [r.label for r in rows]
+
+
+def test_zero_lookahead_excludes_next_day_item():
+    plan = _plan(depart=datetime(2027, 3, 2, 20, tzinfo=UTC))
+    rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 0.0, "decimal", -1.0)
+    assert "S01" not in [r.label for r in rows]
+
+
+def test_tow_gives_start_and_end_rows():
+    plan = m.Plan(
+        items=[
+            m.Port(
+                id="p0",
+                name="P",
+                position=m.Position(lat=0, lon=0),
+                depart=datetime(2027, 3, 2, 8, tzinfo=UTC),
+            ),
+            m.Tow(id="t1", name="T1", start=m.Position(lat=1, lon=0), end=m.Position(lat=1, lon=1)),
+            m.Port(id="p1", name="P", position=m.Position(lat=0, lon=0)),
+        ]
+    )
+    rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 24.0, "decimal", 0.0)
+    labels = [r.label for r in rows]
+    assert "T1 start" in labels and "T1 end" in labels
+    assert rows[labels.index("T1 start")].work == "tow at 4.0 kn, 60 nm"
