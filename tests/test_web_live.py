@@ -96,6 +96,16 @@ def test_events_carry_position_and_projection(fake_live):
     assert q.qsize() == 0
 
 
+def test_first_record_already_stale_warns_about_the_clock(fake_live, capsys):
+    t = datetime(2027, 3, 1, 10, tzinfo=UTC)
+    fake_live.clock.set_now(t + timedelta(minutes=5))
+    fake_live.on_record(rec(t, 0.0, 0.0, 0.0), t + timedelta(minutes=5))
+    err = capsys.readouterr().err
+    assert "300 s old" in err and "clock" in err
+    fake_live.on_record(rec(t + timedelta(seconds=1), 0.0, 0.0, 0.0), t + timedelta(minutes=5))
+    assert "old" not in capsys.readouterr().err  # once, on the first record only
+
+
 def test_first_record_recomputes_even_without_cursor_change(fake_live):
     # the startup projection ran before any fix; the first fix must refresh it
     q = fake_live.subscribe()

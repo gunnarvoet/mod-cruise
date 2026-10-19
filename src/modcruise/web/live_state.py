@@ -9,6 +9,7 @@ drive it with a fake feed factory and a `FakeClock`.
 
 import asyncio
 import logging
+import sys
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -180,6 +181,15 @@ class LiveState:
         self.feed_error = None
         if isinstance(self.clock, ReplayClock):
             self.clock.set(rec.time, received_at)
+        if first and self.feed_config is not None:
+            age = (self.clock.now() - rec.time).total_seconds()
+            if age > self.feed_config.stale_after_s:
+                print(
+                    f"warning: the first fix is {age:.0f} s old, past stale_after_s: check the "
+                    "laptop clock against the feed, or the feed lags",
+                    file=sys.stderr,
+                    flush=True,
+                )
         interval = 10.0 if self.feed_config is None else self.feed_config.log_interval_s
         if self._last_logged is None or (rec.time - self._last_logged).total_seconds() >= interval:
             append_record(self.track_dir, rec)

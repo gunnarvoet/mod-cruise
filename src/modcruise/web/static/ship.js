@@ -363,10 +363,12 @@ $("follow").addEventListener("click", () => {
   render();
 });
 $("fit").addEventListener("click", () => handle.fitAll(plan, live.record));
-handle.map.on("dragstart", () => {
-  setPref("follow", "0");
-  $("follow").classList.remove("on");
-});
+for (const ev of ["dragstart", "wheel"]) {
+  handle.map.on(ev, () => {
+    setPref("follow", "0");
+    $("follow").classList.remove("on");
+  });
+}
 
 // ----- boot -------------------------------------------------------------
 

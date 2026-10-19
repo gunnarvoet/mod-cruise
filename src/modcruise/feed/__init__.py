@@ -99,7 +99,6 @@ def make_feed(config: FeedConfig, root: Path) -> AsyncIterator[PositionRecord]:
             config.mount_root,
             source=config.source,
             interval_s=config.interval_s,
-            stale_after_s=config.stale_after_s,
             underway_src=config.underway_src,
         )
     raise ValueError(f"unknown feed kind {config.kind!r}")

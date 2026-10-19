@@ -48,17 +48,18 @@ async def poll(
     mount_root: Path,
     source: str = "gps",
     interval_s: float = 30.0,
-    stale_after_s: float = 60.0,
     underway_src: Path | None = None,
     sleep=asyncio.sleep,
-    now=lambda: datetime.now(UTC),
 ) -> AsyncIterator[PositionRecord]:
-    """Yield the newest GPS record from ``underway`` every ``interval_s`` seconds."""
+    """Yield the newest GPS record from ``underway`` every ``interval_s`` seconds.
+
+    A first record that is already stale is reported by the live state for every
+    feed kind, not here.
+    """
     underway = import_underway(underway_src)
     cruise = underway.Cruise(ship, cruise_id, local_dir, mount_root=mount_root)
     src = cruise.sources[source]
     last_time: datetime | None = None
-    first = True
     while True:
         # the share copy and the netCDF parse block, so they run off the event loop
         try:
@@ -66,14 +67,6 @@ async def poll(
         except Exception as e:  # SyncError, OSError: keep going with what is on disk
             log.warning("underway sync failed: %s", e)
         rec = await asyncio.to_thread(_newest, cruise, src, source)
-        if first and rec is not None:
-            age = (now() - rec.time).total_seconds()
-            if age > stale_after_s:
-                print(
-                    f"warning: newest underway record is {age:.0f} s old, past stale_after_s",
-                    file=sys.stderr,
-                )
-        first = False
         if rec is not None and (last_time is None or rec.time > last_time):
             last_time = rec.time
             yield rec

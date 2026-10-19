@@ -2,7 +2,8 @@
 
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from modcruise.feed import MS_TO_KN, PositionRecord
@@ -70,6 +71,14 @@ async def replay(
     records = _load(Path(path))
     if start is not None:
         records = [r for r in records if r.time >= start]
+    # Each pass of a loop is shifted by the file's span plus one gap, so record times
+    # keep moving forward; the live state drops a time that is not newer.
+    span = timedelta(0)
+    if len(records) > 1:
+        span = records[-1].time - records[0].time + (records[1].time - records[0].time)
+    elif records:
+        span = timedelta(seconds=1)
+    offset = timedelta(0)
     while True:
         prev: datetime | None = None
         for rec in records:
@@ -78,6 +87,7 @@ async def replay(
                 if gap > 0:
                     await sleep(gap / speed)
             prev = rec.time
-            yield rec
+            yield rec if not offset else replace(rec, time=rec.time + offset)
         if not loop or not records:
             return
+        offset += span

@@ -30,6 +30,17 @@ async def test_replay_start(datadir):
     assert 100 < len(recs) < 130 and recs[0].time.hour == 23
 
 
+async def test_replay_loop_keeps_time_moving_forward(datadir):
+    # a looping replay must not re-send older times, which the live state would drop
+    start = datetime(2025, 10, 26, 23, 58, tzinfo=UTC)
+    gen = replay(datadir / "dy202-day3.csv", start=start, loop=True, sleep=_no_sleep)
+    recs = [await gen.__anext__() for _ in range(12)]
+    times = [r.time for r in recs]
+    assert times == sorted(times) and len(set(times)) == 12
+    assert times[-1] > datetime(2025, 10, 27, tzinfo=UTC)
+    await gen.aclose()
+
+
 async def test_replay_netcdf_converts_sog(tmp_path):
     ds = xr.Dataset(
         {"sog": ("time", [5.0]), "heading": ("time", [90.0])},

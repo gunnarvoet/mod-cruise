@@ -44,14 +44,7 @@ async def test_poll_yields_newest_record_once(tmp_path, monkeypatch, capsys):
         cycles.append(s)
         await asyncio.sleep(0)  # yield to the loop, or the poll spins without a real sleep
 
-    gen = poll(
-        "discovery",
-        "DY202",
-        tmp_path,
-        Path("/nonexistent"),
-        sleep=fake_sleep,
-        now=lambda: datetime(2025, 10, 24, 14, 54, tzinfo=UTC),
-    )
+    gen = poll("discovery", "DY202", tmp_path, Path("/nonexistent"), sleep=fake_sleep)
     r1 = await gen.__anext__()
     assert r1.time.replace(microsecond=0) == datetime(2025, 10, 24, 14, 53, 31, tzinfo=UTC)
     assert r1.sog_kn == pytest.approx(0.1, abs=0.01)
@@ -60,23 +53,7 @@ async def test_poll_yields_newest_record_once(tmp_path, monkeypatch, capsys):
     await asyncio.sleep(0.01)
     assert not nxt.done() and len(cycles) >= 1
     nxt.cancel()
-    assert "past stale_after_s" not in capsys.readouterr().err
-
-
-@needs_underway
-async def test_poll_warns_when_newest_record_is_stale(tmp_path, monkeypatch, capsys):
-    monkeypatch.syspath_prepend(str(UW / "src"))
-    _patched_cruise(tmp_path, monkeypatch)
-    gen = poll(
-        "discovery",
-        "DY202",
-        tmp_path,
-        Path("/nonexistent"),
-        sleep=_fake_sleep,
-        now=lambda: datetime(2025, 10, 24, 15, 54, tzinfo=UTC),
-    )
-    await gen.__anext__()
-    assert "past stale_after_s" in capsys.readouterr().err
+    assert capsys.readouterr().err == ""  # the stale-at-start warning lives in LiveState now
 
 
 def test_make_feed_names_underway_src_when_import_fails(tmp_path, monkeypatch):

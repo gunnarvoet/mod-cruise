@@ -88,13 +88,14 @@ class Merger:
     ----------
     sentences : list of str
         Sentence types to read; others are ignored.
-    date : callable, optional
-        Gives today's UTC date for GGA when no RMC has supplied one.
+    now : callable, optional
+        The current UTC time, for the date of a GGA fix (which has none) and for
+        placing a fix on the right side of midnight. Replaced in tests.
     """
 
-    def __init__(self, sentences: list[str], date: Callable[[], date] | None = None) -> None:
+    def __init__(self, sentences: list[str], now: Callable[[], datetime] | None = None) -> None:
         self.sentences = set(sentences)
-        self._date = date or (lambda: datetime.now(UTC).date())
+        self._now = now or (lambda: datetime.now(UTC))
         self.sog_kn: float | None = None
         self.cog: float | None = None
         self.heading: float | None = None
@@ -129,8 +130,8 @@ class Merger:
             clock = _hms(f[0])
             if lat is None or lon is None or clock is None:
                 return None
-            day = self.rmc_date or self._date()
-            return self._record(day, clock, lat, lon, "GGA")
+            day = self.rmc_date or self._now().date()
+            return self._record(day, clock, lat, lon, "GGA", dated=False)
         if kind == "RMC":
             if f[1] != "A":
                 return None
@@ -147,15 +148,25 @@ class Merger:
                     self.rmc_date = date(2000 + int(f[8][4:6]), int(f[8][2:4]), int(f[8][0:2]))
                 except ValueError:
                     pass
-            day = self.rmc_date or self._date()
-            return self._record(day, clock, lat, lon, "RMC")
+            day = self.rmc_date or self._now().date()
+            return self._record(day, clock, lat, lon, "RMC", dated=len(f[8]) == 6)
         return None
 
-    def _record(self, day: date, clock: time, lat: float, lon: float, kind: str) -> PositionRecord:
+    def _record(
+        self, day: date, clock: time, lat: float, lon: float, kind: str, dated: bool
+    ) -> PositionRecord:
         t = datetime.combine(day, clock, tzinfo=UTC)
-        # A fix stamped just before midnight that arrives after it belongs to yesterday.
-        if self.rmc_date is None and (t - datetime.now(UTC)) > timedelta(hours=12):
-            t -= timedelta(days=1)
+        # The date of a GGA fix comes from the clock or from the last RMC, so a fix on
+        # the other side of midnight lands a day off: a fix stamped 23:59:58 arriving at
+        # 00:00:03 reads a day ahead, one stamped 00:00:05 while the date is still
+        # yesterday's reads a day behind. Move it by one day when it is off by more than
+        # 12 h and less than 36 h. A sentence carrying its own date is left alone.
+        if not dated:
+            off = t - self._now()
+            if timedelta(hours=12) < off < timedelta(hours=36):
+                t -= timedelta(days=1)
+            elif timedelta(hours=-36) < off < timedelta(hours=-12):
+                t += timedelta(days=1)
         return PositionRecord(
             time=t,
             lat=lat,

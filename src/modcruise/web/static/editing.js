@@ -69,9 +69,11 @@ export function setupEditing(editor) {
       toolbar.append(f);
     }
   }
-  map.on("dragstart", () => {
-    if (editor.live?.follow === false) toolbar.querySelector("button.follow")?.classList.remove("on");
-  });
+  for (const ev of ["dragstart", "wheel"]) {
+    map.on(ev, () => {
+      if (editor.live?.follow === false) toolbar.querySelector("button.follow")?.classList.remove("on");
+    });
+  }
 
   // select mode: clicks select, handled by the map's select event in app.js
   editor.registerMode("select", { label: "select", title: "click selects, shift-click extends, drag a selected item" });

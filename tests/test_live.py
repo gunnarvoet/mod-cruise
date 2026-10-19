@@ -277,12 +277,19 @@ def test_rebuild_from_log_and_editor_times_win():
     assert row(r, "s1")["inferred_arrived"] is True
 
 
-def test_rebuild_drops_missing_items():
-    p = plan_with_default()
+def test_rebuild_forgets_old_ids_and_rederives_for_the_new_plan():
+    # the ship sat at S1; a new version renames S1's id. The old id must not linger.
+    t = datetime(2027, 3, 1, 12, tzinfo=UTC)
+    log = [rec(datetime(2027, 3, 1, 8, 30, tzinfo=UTC), 0.1, 0.1, 9.0)]
+    log += [rec(t + timedelta(minutes=k), 1.0, 1.0, 0.3) for k in range(0, 7)]
     c = Cursor(cfg)
-    c.inferred["zzz"] = Inferred(T0, T0, T0)
-    c.rebuild(p, [rec(datetime(2027, 3, 1, 8, 30, tzinfo=UTC), 0.1, 0.1, 9.0)])
-    assert "zzz" not in c.inferred and c.inferred["p0"].departed is not None
+    c.rebuild(plan_with_default(), log)
+    assert c.inferred["s1"].arrived == t
+    renamed = plan_with_default()
+    renamed.items[1] = renamed.items[1].model_copy(update={"id": "s1-renamed"})
+    c.rebuild(renamed, log)
+    assert "s1" not in c.inferred and c.inferred["s1-renamed"].arrived == t
+    assert c.inferred["p0"].departed is not None
 
 
 def test_rebuild_skips_editor_departed_items_as_targets():

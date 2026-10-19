@@ -38,6 +38,21 @@ def test_read_track_skips_a_truncated_line(tmp_path, caplog):
     assert len(read_all(tmp_path)) == 2
 
 
+def test_read_all_reparses_only_changed_files(tmp_path, monkeypatch):
+    import modcruise.track as track
+
+    a = rec(datetime(2025, 10, 26, 10, tzinfo=UTC))
+    append_record(tmp_path, a)
+    append_record(tmp_path, rec(datetime(2025, 10, 27, 10, tzinfo=UTC)))
+    calls = []
+    real = track.read_track
+    monkeypatch.setattr(track, "read_track", lambda p: calls.append(p.name) or real(p))
+    assert len(read_all(tmp_path)) == 2 and len(calls) == 2
+    assert len(read_all(tmp_path)) == 2 and len(calls) == 2  # unchanged files: cached
+    append_record(tmp_path, rec(datetime(2025, 10, 27, 10, 0, 10, tzinfo=UTC)))
+    assert len(read_all(tmp_path)) == 3 and calls[2:] == ["2025-10-27.csv"]
+
+
 def test_geojson_decimates(datadir):
     recs = read_track(datadir / "dy202-day3.csv")
     fc = to_geojson(recs, max_points=500)

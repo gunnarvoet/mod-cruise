@@ -31,7 +31,8 @@ def test_parse_line_checksum_and_fields():
 
 
 def test_merger_merges_position_speed_heading_depth():
-    m = Merger(["GGA", "RMC", "VTG", "HDT", "DPT"], date=lambda: date(2025, 10, 26))
+    now = lambda: datetime(2025, 10, 26, 14, 32, 9, tzinfo=UTC)  # noqa: E731
+    m = Merger(["GGA", "RMC", "VTG", "HDT", "DPT"], now=now)
     assert m.feed("$HEHDT,285.0,T") is None
     assert m.feed("$GPVTG,284.5,T,,M,9.8,N,18.1,K") is None
     assert m.feed("$SDDPT,4120.0,0.0") is None
@@ -48,6 +49,24 @@ def test_merger_rmc_sets_date_and_drops_void():
     r = m.feed(RMC_OK)
     assert r.time.date() == date(2025, 10, 26) and r.sog_kn == 9.8 and r.source == "udp:RMC"
     assert m.feed(with_checksum(GGA)).time.date() == date(2025, 10, 26)
+
+
+def test_merger_gga_date_across_midnight_without_rmc():
+    # system clock still on the 26th, fix stamped just after midnight: it is the 27th
+    m = Merger(["GGA"], now=lambda: datetime(2025, 10, 26, 23, 59, 58, tzinfo=UTC))
+    r = m.feed("$GPGGA,000005.00,3241.2000,N,01652.8000,W,1,09,0.9,12.3,M,45.0,M,,")
+    assert r.time == datetime(2025, 10, 27, 0, 0, 5, tzinfo=UTC)
+    # system clock just past midnight, fix stamped just before: it is still the 26th
+    m = Merger(["GGA"], now=lambda: datetime(2025, 10, 27, 0, 0, 3, tzinfo=UTC))
+    r = m.feed("$GPGGA,235958.00,3241.2000,N,01652.8000,W,1,09,0.9,12.3,M,45.0,M,,")
+    assert r.time == datetime(2025, 10, 26, 23, 59, 58, tzinfo=UTC)
+
+
+def test_merger_gga_after_midnight_with_a_stale_rmc_date():
+    m = Merger(["GGA", "RMC"], now=lambda: datetime(2025, 10, 27, 0, 0, 6, tzinfo=UTC))
+    m.feed("$GPRMC,235958.00,A,3241.2000,N,01652.8000,W,9.8,284.5,261025,,,A")  # dated the 26th
+    r = m.feed("$GPGGA,000005.00,3241.2000,N,01652.8000,W,1,09,0.9,12.3,M,45.0,M,,")
+    assert r.time == datetime(2025, 10, 27, 0, 0, 5, tzinfo=UTC)
 
 
 def test_merger_ignores_types_not_listed_and_empty_fields():

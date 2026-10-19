@@ -50,8 +50,27 @@ def read_track(path: Path) -> list[PositionRecord]:
     return out
 
 
+_cache: dict[Path, tuple[tuple[int, int], list[PositionRecord]]] = {}
+"""Parsed day files keyed by path, with the (mtime_ns, size) they were parsed at."""
+
+
+def _read_cached(path: Path) -> list[PositionRecord]:
+    st = path.stat()
+    stamp = (st.st_mtime_ns, st.st_size)
+    hit = _cache.get(path)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    records = read_track(path)
+    _cache[path] = (stamp, records)
+    return records
+
+
 def read_all(track_dir: Path, since: datetime | None = None) -> list[PositionRecord]:
-    """Every record in the day files, in file order, from ``since`` on when given."""
+    """Every record in the day files, in file order, from ``since`` on when given.
+
+    Day files are parsed again only when their size or mtime changed, so a page
+    load after weeks at sea re-reads today's file alone.
+    """
     out: list[PositionRecord] = []
     track_dir = Path(track_dir)
     if not track_dir.is_dir():
@@ -59,7 +78,7 @@ def read_all(track_dir: Path, since: datetime | None = None) -> list[PositionRec
     for p in sorted(track_dir.glob("????-??-??.csv")):
         if since is not None and p.stem < iso_z(since)[:10]:
             continue
-        out.extend(r for r in read_track(p) if since is None or r.time >= since)
+        out.extend(r for r in _read_cached(p) if since is None or r.time >= since)
     return out
 
 

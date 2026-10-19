@@ -161,8 +161,8 @@ mode = "ship"
 kind = "udp"                 # replay | underway | udp
 log_interval_s = 10          # position log cadence, files in track/
 stale_after_s = 60           # fix age that turns the page amber
-host = "0.0.0.0"             # udp: NMEA GGA, RMC, VTG, HDT, DPT on this port
-port = 10110
+host = "0.0.0.0"             # udp: keep 0.0.0.0, a bound interface address misses broadcasts
+port = 10110                 # NMEA GGA, RMC, VTG, HDT, DPT
 # replay: path = "track/dy202-day3.csv", speed = 60, start = "2025-10-26T08:30:00Z"
 # underway: ship = "discovery", cruise_id = "DY202", local_dir = "...", mount_root = "/mnt",
 #           underway_src = "/home/gunnar/Projects/python/underway/src"
