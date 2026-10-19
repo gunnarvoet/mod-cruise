@@ -1,0 +1,98 @@
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from modcruise import models as m
+
+
+def _plan():
+    return m.Plan(
+        items=[
+            m.Port(
+                id="p0",
+                name="Ponta Delgada",
+                position=m.Position(lat=37.74, lon=-25.67),
+                depart=datetime(2027, 3, 1, 8, tzinfo=UTC),
+            ),
+            m.Station(
+                id="s01",
+                name="S01",
+                position=m.Position(lat=36.0, lon=-28.0),
+                work=[m.WorkBlock(kind="ctd")],
+            ),
+        ]
+    )
+
+
+def test_json_round_trip_preserves_items():
+    p = _plan()
+    q = m.Plan.from_json(p.to_json())
+    assert q == p
+
+
+def test_position_normalizes_longitude():
+    assert m.Position(lat=0, lon=190).lon == pytest.approx(-170)
+
+
+def test_duplicate_ids_rejected():
+    with pytest.raises(ValidationError, match="duplicate"):
+        m.Plan(
+            items=[
+                m.Waypoint(id="a", name="A", position=m.Position(lat=0, lon=0)),
+                m.Waypoint(id="a", name="B", position=m.Position(lat=1, lon=1)),
+            ]
+        )
+
+
+def test_naive_datetime_rejected():
+    with pytest.raises(ValidationError, match="timezone"):
+        m.Port(id="p", name="P", position=m.Position(lat=0, lon=0), depart=datetime(2027, 3, 1, 8))
+
+
+def test_naive_datetime_in_json_rejected():
+    text = _plan().to_json().replace("2027-03-01T08:00:00Z", "2027-03-01T08:00:00")
+    with pytest.raises(ValidationError, match="timezone"):
+        m.Plan.from_json(text)
+
+
+def test_item_lookup_by_id():
+    assert _plan().item("s01").name == "S01"
+
+
+def test_item_lookup_missing_raises():
+    with pytest.raises(KeyError):
+        _plan().item("nope")
+
+
+def test_params_defaults():
+    p = m.Params()
+    assert p.ctd.slow_zone_m == 200.0
+    assert p.mooring.zone_mode == "soft"
+    assert p.hazard.zone_mode == "hard"
+
+
+def test_load_params_partial_toml(tmp_path: Path):
+    f = tmp_path / "params.toml"
+    f.write_text("transit_speed_kn = 11.5\n[ctd]\nslow_m_per_min = 15\n")
+    p = m.load_params(f)
+    assert p.transit_speed_kn == 11.5
+    assert p.ctd.slow_m_per_min == 15
+    assert p.ctd.descent_m_per_min == 60.0
+
+
+def test_load_config(tmp_path: Path):
+    f = tmp_path / "cruise.toml"
+    f.write_text(
+        'name = "Test"\nship = "RRS Discovery"\ncruise_id = "DY999"\n'
+        "utc_offset_hours = -1\nallowed_end = 2027-03-14T18:00:00Z\n"
+    )
+    c = m.load_config(f)
+    assert c.allowed_end == datetime(2027, 3, 14, 18, tzinfo=UTC)
+    assert c.mode == "solo"
+
+
+def test_hazard_needs_at_least_one_point():
+    with pytest.raises(ValidationError):
+        m.Hazard(id="h", name="cable", points=[])
