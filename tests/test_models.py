@@ -7,6 +7,17 @@ from pydantic import ValidationError
 from modcruise import models as m
 
 
+def test_layers_config_defaults_and_bounds():
+    cfg = m.CruiseConfig(name="T", ship="S", cruise_id="X")
+    assert cfg.layers.dir == Path("layers") and cfg.layers.poll_s == 2.0
+    assert cfg.layers.settle_s == 4.0 and cfg.layers.cache_mb == 512
+    assert cfg.layers.max_steps == 200
+    with pytest.raises(ValidationError):
+        m.CruiseConfig(name="T", ship="S", cruise_id="X", layers={"cache_mb": 4})
+    with pytest.raises(ValidationError):
+        m.CruiseConfig(name="T", ship="S", cruise_id="X", layers={"poll_s": 0})
+
+
 def _plan():
     return m.Plan(
         items=[

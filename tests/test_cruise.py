@@ -14,6 +14,15 @@ CFG = m.CruiseConfig(
 )
 
 
+def test_layers_dir_and_cache_dir(tmp_path):
+    c = Cruise.init(tmp_path / "c", CFG)
+    assert c.layers_dir == tmp_path / "c" / "layers"
+    assert c.cache_dir == tmp_path / "c" / "cache"
+    assert (tmp_path / "c" / "cache").is_dir()
+    cfg = CFG.model_copy(update={"layers": m.LayersConfig(dir=tmp_path / "share")})
+    assert Cruise(tmp_path, cfg, m.Params()).layers_dir == tmp_path / "share"
+
+
 def _items():
     return [
         m.Port(

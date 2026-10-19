@@ -7,7 +7,7 @@ Layout::
       params.toml      Params as first written; every plan version snapshots its own
       plan/vNNNN.json  immutable plan versions
       plan/current     name of the current version
-      layers/ track/ assets/ basemap/
+      layers/ track/ assets/ basemap/ cache/
 """
 
 from datetime import UTC, datetime
@@ -25,7 +25,7 @@ from modcruise.models import (
 from modcruise.schedule import Schedule, compute_schedule
 from modcruise.zones import Violation, check_zones
 
-SUBDIRS = ("plan", "layers", "track", "assets", "basemap")
+SUBDIRS = ("plan", "layers", "track", "assets", "basemap", "cache")
 
 
 class StaleVersionError(Exception):
@@ -104,6 +104,17 @@ class Cruise:
         #: ``params.toml`` after init changes nothing until a plan is saved with new params.
         self.params = params
         self._bathy: Bathymetry | None = None
+
+    @property
+    def layers_dir(self) -> Path:
+        """The layers folder from ``[layers] dir``, resolved against the cruise directory."""
+        d = self.config.layers.dir
+        return d if d.is_absolute() else self.path / d
+
+    @property
+    def cache_dir(self) -> Path:
+        """Server-side caches, such as rendered grid tiles."""
+        return self.path / "cache"
 
     @property
     def bathymetry(self) -> Bathymetry:

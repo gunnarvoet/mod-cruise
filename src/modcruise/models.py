@@ -412,6 +412,20 @@ class ProjectionConfig(BaseModel):
     interval_s: float = 60.0
 
 
+class LayersConfig(BaseModel):
+    """The ``[layers]`` section: the drop folder and how it is watched.
+
+    ``dir`` may be a network mount; it resolves against the cruise directory when
+    relative. A new or changed file is read once its size has held for ``settle_s``.
+    """
+
+    dir: Path = Path("layers")
+    poll_s: float = Field(default=2.0, gt=0)
+    settle_s: float = Field(default=4.0, ge=0)
+    cache_mb: int = Field(default=512, ge=16)
+    max_steps: int = Field(default=200, ge=1)
+
+
 class CruiseConfig(BaseModel):
     """Contents of ``cruise.toml``."""
 
@@ -425,6 +439,7 @@ class CruiseConfig(BaseModel):
     basemap: BasemapConfig = Field(default_factory=BasemapConfig)
     feed: FeedConfig | None = None
     projection: ProjectionConfig = Field(default_factory=ProjectionConfig)
+    layers: LayersConfig = Field(default_factory=LayersConfig)
     #: Raw key names of the ``[feed]`` table as read from disk, for `FeedConfig.unused_keys`.
     feed_keys: set[str] = Field(default_factory=set, exclude=True)
 
