@@ -59,6 +59,17 @@ def tiles_for_box(box: Sequence[float], z: int) -> list[tuple[int, int]]:
     return [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
 
 
+def tiles_cover(box: Sequence[float], z: int) -> list[float]:
+    """The west, east, south, north extent of every tile at zoom ``z`` that intersects a box."""
+    bounds = [tile_bounds(z, x, y) for x, y in tiles_for_box(box, z)]
+    return [
+        min(b[0] for b in bounds),
+        max(b[1] for b in bounds),
+        min(b[2] for b in bounds),
+        max(b[3] for b in bounds),
+    ]
+
+
 def pixel_centers(z: int, x: int, y: int) -> tuple[np.ndarray, np.ndarray]:
     """Latitudes (north to south) and longitudes (west to east) of a tile's pixel centers."""
     n = 2**z
@@ -160,35 +171,65 @@ def load_window(grid: _Grid, box: Sequence[float] | None = None, stride: int = 1
     )
 
 
-def _nearest(nodes: np.ndarray, q: np.ndarray, tol: float, wrap: bool) -> np.ndarray:
-    """Index of the nearest node per query within ``tol``, else -1."""
-    if nodes.size == 0:
-        return np.full(q.shape, -1)
-    k = np.searchsorted(nodes, q)
-    cand = [np.clip(k - 1, 0, nodes.size - 1), np.clip(k, 0, nodes.size - 1)]
-    dists = [np.abs(nodes[c] - q) for c in cand]
+def _bracket(
+    nodes: np.ndarray, q: np.ndarray, tol: float, wrap: bool
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Bracketing node indices and the fraction between them for each query.
+
+    Returns ``(i0, i1, f, ok)``. Inside the node range ``f`` is in ``[0, 1]``.
+    Beyond the outer nodes the query snaps to the end node when it lies
+    within ``tol`` of it, else ``ok`` is false. With ``wrap`` the longitude
+    cycle closes between the last and the first node.
+    """
+    n = nodes.size
+    q = np.asarray(q, dtype=float)
+    if n == 1:
+        ok = np.abs(nodes[0] - q) <= tol * (1 + 1e-9)
+        if wrap:
+            ok = np.abs(((nodes[0] - q + 180.0) % 360.0) - 180.0) <= tol * (1 + 1e-9)
+        zeros = np.zeros(q.shape, dtype=int)
+        return zeros, zeros, np.zeros(q.shape), ok
+    ext = nodes
     if wrap:
-        dists = [np.abs(((nodes[c] - q + 180.0) % 360.0) - 180.0) for c in cand]
-        cand += [np.zeros_like(k), np.full_like(k, nodes.size - 1)]
-        dists += [
-            np.abs(((nodes[0] - q + 180.0) % 360.0) - 180.0) * np.ones_like(q),
-            np.abs(((nodes[-1] - q + 180.0) % 360.0) - 180.0) * np.ones_like(q),
-        ]
-    cand_a, dist_a = np.stack(cand), np.stack(dists)
-    best = dist_a.argmin(axis=0)
-    idx = cand_a[best, np.arange(q.size)]
-    ok = dist_a[best, np.arange(q.size)] <= tol * (1 + 1e-9)
-    return np.where(ok, idx, -1)
+        ext = np.append(nodes, nodes[0] + 360.0)
+        q = np.where(q < nodes[0], q + 360.0, q)
+    k = np.clip(np.searchsorted(ext, q, side="right") - 1, 0, ext.size - 2)
+    lo, hi = ext[k], ext[k + 1]
+    f = (q - lo) / (hi - lo)
+    ok = (f >= 0.0) & (f <= 1.0)
+    below = q < ext[0]
+    above = q > ext[-1]
+    ok |= below & (ext[0] - q <= tol * (1 + 1e-9))
+    ok |= above & (q - ext[-1] <= tol * (1 + 1e-9))
+    f = np.clip(f, 0.0, 1.0)
+    i0, i1 = k, k + 1
+    if wrap:
+        i1 = np.where(i1 == n, 0, i1)
+    return i0, i1, f, ok
 
 
 def sample(window: Window, lats: np.ndarray, lons: np.ndarray) -> np.ndarray:
-    """Nearest-node elevation on a lat by lon raster, NaN beyond the window."""
-    i = _nearest(window.lat, np.asarray(lats, dtype=float), window.half_dlat, wrap=False)
-    j = _nearest(window.lon, np.asarray(lons, dtype=float), window.half_dlon, wrap=True)
-    out = np.full((lats.size, lons.size), np.nan, dtype=np.float32)
-    ok = (i >= 0)[:, None] & (j >= 0)[None, :]
-    vals = window.z[np.ix_(np.clip(i, 0, None), np.clip(j, 0, None))]
-    out[ok] = vals[ok]
+    """Bilinear elevation on a lat by lon raster, NaN beyond the window.
+
+    A cell with a missing corner falls back to the valid corner with the
+    largest weight, so coverage edges stay sharp instead of bleeding NaN.
+    """
+    i0, i1, fi, oki = _bracket(window.lat, lats, window.half_dlat, wrap=False)
+    j0, j1, fj, okj = _bracket(window.lon, lons, window.half_dlon, wrap=True)
+    z = window.z
+    corners = np.stack(
+        [z[np.ix_(i0, j0)], z[np.ix_(i1, j0)], z[np.ix_(i0, j1)], z[np.ix_(i1, j1)]]
+    ).astype(np.float64)
+    wi, wj = fi[:, None], fj[None, :]
+    weights = np.stack([(1 - wi) * (1 - wj), wi * (1 - wj), (1 - wi) * wj, wi * wj])
+    valid = ~np.isnan(corners)
+    all_valid = valid.all(axis=0)
+    bilinear = np.nansum(corners * weights, axis=0)
+    best = (weights * valid).argmax(axis=0)
+    fallback = np.take_along_axis(corners, best[None], axis=0)[0]
+    out = np.where(all_valid, bilinear, fallback).astype(np.float32)
+    out[~(valid.any(axis=0))] = np.nan
+    out[~(oki[:, None] & okj[None, :])] = np.nan
     return out
 
 
@@ -303,8 +344,11 @@ def build(
     if any(z <= cfg.global_max_zoom for z in zoom_list):
         coarse = load_window(glob, None, _coarse_stride(glob, cfg.global_max_zoom))
     if any(z > cfg.global_max_zoom for z in zoom_list):
-        regional_windows = [w for w in (load_window(g, box) for g in regs) if w is not None]
-        fine = load_window(glob, box)
+        # box tiles extend past the box, so the windows cover the whole tiles of the
+        # coarsest box zoom; every finer box tile nests inside those
+        cover = tiles_cover(box, cfg.global_max_zoom + 1)
+        regional_windows = [w for w in (load_window(g, cover) for g in regs) if w is not None]
+        fine = load_window(glob, cover)
     cache = TileCache(regional_windows, fine, coarse)
     for z in zoom_list:
         regional = z > cfg.global_max_zoom

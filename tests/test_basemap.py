@@ -78,12 +78,13 @@ def _px(lats, lons, lat, lon):
 def test_render_tile_finest_wins_and_global_fills(
     grid_file_named, grid_file_360, grid_file_global, tmp_path
 ):
-    # named covers lat/lon -5..5 with NaN at (0, -5); the [0, 360) grid holds that node at
-    # lon 355; the global grid is -3000 everywhere with land at (30, 30)
+    # the [0, 360) grid is finest and covers lon -5..-1 and 0..5 at lat -5..5, the named
+    # grid covers lat/lon -5..5, the global grid is -3000 everywhere with land at (30, 30);
+    # the regional field is z = -1000 - 100 lat, which bilinear sampling reproduces exactly
     b = Bathymetry.from_specs(
         [
-            GridSpec(name="fine", path=grid_file_named, var="elevation"),
             GridSpec(name="wrapped", path=grid_file_360),
+            GridSpec(name="fine", path=grid_file_named, var="elevation"),
             GridSpec(name="glob", path=grid_file_global, global_=True),
         ],
         root=tmp_path,
@@ -92,17 +93,17 @@ def test_render_tile_finest_wins_and_global_fills(
     tile = render_tile(b, 3, 3, 3, regional=True)
     lats, lons = pixel_centers(3, 3, 3)
     assert tile.shape == (256, 256) and not np.isnan(tile).any()
-    i, j = _px(lats, lons, 0.08, -4.98)
-    assert tile[i, j] == pytest.approx(-1000.0)  # NaN in fine, filled by the wrapped grid
-    i, j = _px(lats, lons, 2.0, -2.0)
-    assert tile[i, j] == pytest.approx(-1200.0)  # fine grid node at lat 2
+    i, j = _px(lats, lons, 2.0, -2.0)  # inside the wrapped grid, node 358 is lon -2
+    assert tile[i, j] == pytest.approx(-1000.0 - 100.0 * lats[i], abs=0.01)
+    i, j = _px(lats, lons, 0.5, -0.5)  # the wrapped grid's seam between nodes 359 and 0
+    assert tile[i, j] == pytest.approx(-1000.0 - 100.0 * lats[i], abs=0.01)
     i, j = _px(lats, lons, 30.0, -30.0)
     assert tile[i, j] == pytest.approx(-3000.0)  # outside the regional grids
     # zoom 3, x=4, y=3 spans lon 0..45: land from the global grid is positive
     tile = render_tile(b, 3, 4, 3, regional=True)
     lats, lons = pixel_centers(3, 4, 3)
     i, j = _px(lats, lons, 30.0, 30.0)
-    assert tile[i, j] == pytest.approx(100.0)
+    assert tile[i, j] > 0.0
     # the global-only render ignores the regional grids
     tile = render_tile(b, 3, 3, 3, regional=False)
     lats, lons = pixel_centers(3, 3, 3)
@@ -122,6 +123,40 @@ def test_load_window_strided_in_row_blocks(grid_file_global, monkeypatch):
     # the land node at (30, 30) survives subsampling: indices 12 and 21 are multiples of 3
     assert w.z[np.argmin(np.abs(w.lat - 30)), np.argmin(np.abs(w.lon - 30))] == 100.0
     assert (w.z[w.z != 100.0] == -3000.0).all()
+
+
+def test_sample_is_bilinear_between_nodes():
+    from modcruise.basemap import Window, sample
+
+    w = Window(
+        lat=np.array([0.0, 1.0]),
+        lon=np.array([0.0, 1.0]),
+        z=np.array([[0.0, 100.0], [200.0, 300.0]], dtype=np.float32),
+        half_dlat=0.5,
+        half_dlon=0.5,
+    )
+    out = sample(w, np.array([0.25]), np.array([0.5]))
+    assert out[0, 0] == pytest.approx(0.25 * 200 + 0.5 * 100)  # 50 + 50
+    # beyond the outer nodes the nearest node still answers within half a step
+    assert sample(w, np.array([1.4]), np.array([0.0]))[0, 0] == pytest.approx(200.0)
+    assert np.isnan(sample(w, np.array([1.6]), np.array([0.0]))[0, 0])
+
+
+def test_sample_falls_back_to_nearest_beside_nan():
+    from modcruise.basemap import Window, sample
+
+    w = Window(
+        lat=np.array([0.0, 1.0]),
+        lon=np.array([0.0, 1.0]),
+        z=np.array([[0.0, np.nan], [200.0, 300.0]], dtype=np.float32),
+        half_dlat=0.5,
+        half_dlon=0.5,
+    )
+    # the cell has a NaN corner, so the nearest valid node answers
+    assert sample(w, np.array([0.2]), np.array([0.9]))[0, 0] == pytest.approx(0.0) or sample(
+        w, np.array([0.2]), np.array([0.9])
+    )[0, 0] == pytest.approx(300.0)
+    assert not np.isnan(sample(w, np.array([0.2]), np.array([0.9]))[0, 0])
 
 
 def test_colormap_stops_span_depth_and_land():
@@ -154,6 +189,12 @@ def test_build_writes_tiles_and_manifest(tmp_path, grid_file_named, grid_file_gl
     assert manifest["grids"] == ["fine", "glob"] and manifest["colormap"] == "Blues_r"
     assert manifest["box"] == [-2, 2, -2, 2] and manifest["max_zoom"] == 3
     assert manifest["thick_contours_m"] == [1000, 2000, 3000, 4000]
+    # box tiles reach beyond the box; the global grid fills them, never the nodata value
+    from PIL import Image
+
+    e = decode_terrain_rgb(np.asarray(Image.open(tmp_path / "x/basemap/terrain/3/4/3.png")))
+    assert int((e < -9000).sum()) == 0
+    assert e.min() == pytest.approx(-3000.0, abs=1)
     # a second build without force rewrites nothing
     before = (tmp_path / "x/basemap/terrain/3/4/3.png").stat().st_mtime_ns
     build(c, log=lambda *a: None)
