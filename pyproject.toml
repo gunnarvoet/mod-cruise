@@ -19,6 +19,7 @@ dependencies = [
     "fastapi>=0.148.0",
     "uvicorn>=0.54.0",
     "sse-starlette>=3.5.0",
+    "python-multipart",
 ]
 
 [dependency-groups]

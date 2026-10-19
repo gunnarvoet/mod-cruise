@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>modcruise login</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <style>
+      .login { max-width: 320px; margin: 15vh auto; padding: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font-family: var(--mono); }
+      .login h3 { margin: 0 0 12px 0; }
+      .login label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px; }
+      .login input { width: 100%; box-sizing: border-box; padding: 6px; }
+      .login button { margin-top: 14px; padding: 6px 14px; }
+      .login .err { color: var(--bad); margin-top: 10px; }
+      .login .back { display: block; margin-top: 14px; font-size: 12px; color: var(--muted); }
+    </style>
+    <script>
+      try {
+        const t = localStorage.getItem("modcruise:theme");
+        if (t) document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <form class="login" method="post" action="/login">
+      <h3>modcruise editor</h3>
+      <label for="name">name</label>
+      <input id="name" name="name" autocomplete="username" autofocus />
+      <label for="password">password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" />
+      <input type="hidden" name="next" value="{next}" />
+      <button type="submit">log in</button>
+      <div class="err">{error}</div>
+      <a class="back" href="/">back to the ship page</a>
+    </form>
+  </body>
+</html>

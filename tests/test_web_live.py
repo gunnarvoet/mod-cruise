@@ -42,7 +42,15 @@ def test_age_and_stale_follow_record_time_not_arrival(fake_live):
     assert snap["current_version"] == 2 and snap["projection"]["error"] is None
 
 
-def test_snapshot_without_port_has_error_not_500(ship_client, plan_json):
+def _login(ship_client, ship_cruise_dir):
+    from modcruise.auth import Users
+
+    Users(ship_cruise_dir / "users.toml").add("t", "pw")
+    ship_client.post("/login", data={"name": "t", "password": "pw"}, follow_redirects=False)
+
+
+def test_snapshot_without_port_has_error_not_500(ship_client, ship_cruise_dir, plan_json):
+    _login(ship_client, ship_cruise_dir)
     plan_json["items"] = plan_json["items"][1:]
     assert (
         ship_client.post("/api/plan/save", json={"plan": plan_json, "message": "m"}).status_code
@@ -87,7 +95,8 @@ def test_events_carry_position_and_projection(fake_live):
     assert q.qsize() == 0
 
 
-def test_plan_change_rebuilds_cursor_from_log(fake_live, ship_client, plan_json):
+def test_plan_change_rebuilds_cursor_from_log(fake_live, ship_client, ship_cruise_dir, plan_json):
+    _login(ship_client, ship_cruise_dir)
     t = datetime(2027, 3, 1, 10, tzinfo=UTC)
     for k in range(0, 7):
         tk = t + timedelta(minutes=k)

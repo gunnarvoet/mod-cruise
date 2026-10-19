@@ -1,0 +1,89 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from modcruise.auth import Sessions, Users, hash_password, verify_password
+from modcruise.web.app import COOKIE
+
+
+def test_password_hash_round_trip():
+    h = hash_password("pw")
+    assert h.startswith("scrypt$n=16384,r=8,p=1$")
+    assert verify_password("pw", h) and not verify_password("x", h)
+    assert hash_password("pw") != h  # fresh salt
+
+
+def test_users_file(tmp_path):
+    u = Users(tmp_path / "users.toml")
+    assert u.names() == []
+    u.add("gunnar", "pw")
+    assert u.names() == ["gunnar"] and u.verify("gunnar", "pw") and not u.verify("gunnar", "no")
+    assert not u.verify("nobody", "pw")
+    with pytest.raises(ValueError):
+        u.add("gunnar", "again")
+    text = (tmp_path / "users.toml").read_text()
+    assert "[[users]]" in text and 'name = "gunnar"' in text and "created = " in text
+    u.remove("gunnar")
+    assert u.names() == []
+    with pytest.raises(ValueError):
+        u.remove("gunnar")
+
+
+def test_sessions_sign_verify_expire_and_tamper(tmp_path):
+    s = Sessions(tmp_path / "session.key")
+    assert (tmp_path / "session.key").stat().st_mode & 0o777 == 0o600
+    t = datetime(2026, 11, 1, tzinfo=UTC)
+    tok = s.issue("gunnar", t)
+    assert s.verify(tok, t + timedelta(days=29)) == "gunnar"
+    assert s.verify(tok, t + timedelta(days=31)) is None
+    assert s.verify(tok[:-1] + ("0" if tok[-1] != "0" else "1"), t) is None
+    assert s.verify("garbage", t) is None
+    assert Sessions(tmp_path / "session.key").verify(tok, t) == "gunnar"  # key persists
+
+
+def test_ship_mode_requires_login_for_edit_and_saves(ship_client, ship_cruise_dir, plan_json):
+    Users(ship_cruise_dir / "users.toml").add("gunnar", "pw")
+    r = ship_client.get("/edit", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/login?next=/edit"
+    assert ship_client.get("/login").status_code == 200
+    body = {"plan": plan_json, "message": "m"}
+    assert ship_client.post("/api/plan/save", json=body).status_code == 401
+    assert (
+        ship_client.put("/api/pod/notes", json={"day": "2027-03-01", "notes": "x"}).status_code
+        == 401
+    )
+    wrong = ship_client.post("/login", data={"name": "gunnar", "password": "no", "next": "/edit"})
+    assert wrong.status_code == 401 and "wrong name or password" in wrong.text
+    r = ship_client.post(
+        "/login",
+        data={"name": "gunnar", "password": "pw", "next": "https://evil.example/"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"] == "/edit" and COOKIE in r.cookies
+    assert ship_client.get("/edit").status_code == 200
+    saved = ship_client.post("/api/plan/save", json=body).json()
+    assert saved["meta"]["author"] == "gunnar"
+    assert ship_client.get("/api/plan").status_code == 200  # reads stay open
+    ship_client.post("/logout", follow_redirects=False)
+    assert ship_client.get("/edit", follow_redirects=False).status_code == 303
+
+
+def test_login_next_keeps_relative_paths_only(ship_client, ship_cruise_dir):
+    Users(ship_cruise_dir / "users.toml").add("g", "pw")
+    r = ship_client.post(
+        "/login",
+        data={"name": "g", "password": "pw", "next": "/pod?day=2027-03-01"},
+        follow_redirects=False,
+    )
+    assert r.headers["location"] == "/pod?day=2027-03-01"
+    r = ship_client.post(
+        "/login", data={"name": "g", "password": "pw", "next": "//evil"}, follow_redirects=False
+    )
+    assert r.headers["location"] == "/edit"
+
+
+def test_solo_mode_ignores_users(client, cruise_dir, plan_json):
+    Users(cruise_dir / "users.toml").add("x", "y")
+    assert client.get("/edit").status_code == 200
+    saved = client.post("/api/plan/save", json={"plan": plan_json, "message": "m"}).json()
+    assert saved["meta"]["author"] == "editor"

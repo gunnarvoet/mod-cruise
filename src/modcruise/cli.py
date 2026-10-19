@@ -62,6 +62,17 @@ def _parser() -> argparse.ArgumentParser:
     f.add_argument("dir", type=Path)
     f.add_argument("--seconds", type=float, default=30.0, help="how long to listen")
 
+    s = sub.add_parser("user", help="editor accounts for ship mode")
+    usub = s.add_subparsers(dest="user_command", required=True)
+    u = usub.add_parser("add", help="add an account, asking for the password twice")
+    u.add_argument("dir", type=Path)
+    u.add_argument("name")
+    u = usub.add_parser("remove", help="remove an account")
+    u.add_argument("dir", type=Path)
+    u.add_argument("name")
+    u = usub.add_parser("list", help="list accounts")
+    u.add_argument("dir", type=Path)
+
     s = sub.add_parser("track", help="the ship position log")
     tsub = s.add_subparsers(dest="track_command", required=True)
     t = tsub.add_parser("export", help="write the position log as netCDF")
@@ -232,7 +243,36 @@ def _cmd_track(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_user(a: argparse.Namespace) -> int:
+    import getpass
+
+    from modcruise.auth import Users
+
+    Cruise.open(a.dir)
+    users = Users(a.dir / "users.toml")
+    if a.user_command == "list":
+        for name in users.names():
+            print(name)
+        return 0
+    if a.user_command == "remove":
+        users.remove(a.name)
+        print(f"removed {a.name}")
+        return 0
+    first = getpass.getpass(f"password for {a.name}: ")
+    second = getpass.getpass("again: ")
+    if first != second:
+        print("error: passwords do not match", file=sys.stderr)
+        return 1
+    if not first:
+        print("error: empty password", file=sys.stderr)
+        return 1
+    users.add(a.name, first)
+    print(f"added {a.name} to {a.dir / 'users.toml'}")
+    return 0
+
+
 _COMMANDS = {
+    "user": _cmd_user,
     "feed": _cmd_feed,
     "track": _cmd_track,
     "basemap": _cmd_basemap,

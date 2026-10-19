@@ -124,6 +124,22 @@ def test_serve_banner_warns_about_unused_feed_keys(ship_cruise_dir):
     assert any("ignoring [feed] keys for another kind: port" in line for line in lines)
 
 
+def test_user_add_list_remove(tmp_path, capsys, monkeypatch):
+    _seed(tmp_path / "c")
+    answers = iter(["pw", "pw"])
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+    assert main(["user", "add", str(tmp_path / "c"), "gunnar"]) == 0
+    assert main(["user", "list", str(tmp_path / "c")]) == 0
+    assert "gunnar" in capsys.readouterr().out
+    answers = iter(["a", "b"])
+    assert main(["user", "add", str(tmp_path / "c"), "other"]) == 1
+    assert "match" in capsys.readouterr().err
+    assert main(["user", "remove", str(tmp_path / "c"), "gunnar"]) == 0
+    capsys.readouterr()
+    main(["user", "list", str(tmp_path / "c")])
+    assert "gunnar" not in capsys.readouterr().out
+
+
 def test_pod_header_prints_half_hour_offset(tmp_path, capsys):
     c = Cruise.init(
         tmp_path / "c",

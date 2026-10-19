@@ -1,0 +1,122 @@
+"""Editor accounts and sessions for ship mode.
+
+``users.toml`` holds names and scrypt password hashes, written by the command
+line only. A session is a signed cookie: name, issue time, and an HMAC over
+them with a secret kept in ``session.key`` beside ``users.toml``.
+"""
+
+import base64
+import hashlib
+import hmac
+import os
+import tomllib
+from datetime import UTC, datetime
+from pathlib import Path
+
+from modcruise.cruise import _write_toml
+from modcruise.feed import iso_z, parse_iso
+
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 16384, 8, 1
+
+
+def hash_password(password: str) -> str:
+    """``scrypt$n=16384,r=8,p=1$<salt b64>$<key b64>`` with a fresh 16-byte salt."""
+    salt = os.urandom(16)
+    key = hashlib.scrypt(password.encode(), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P)
+    return (
+        f"scrypt$n={SCRYPT_N},r={SCRYPT_R},p={SCRYPT_P}$"
+        f"{base64.b64encode(salt).decode()}${base64.b64encode(key).decode()}"
+    )
+
+
+def verify_password(password: str, hashed: str) -> bool:
+    try:
+        scheme, params, salt_b64, key_b64 = hashed.split("$")
+        if scheme != "scrypt":
+            return False
+        kv = dict(p.split("=") for p in params.split(","))
+        n, r, p = int(kv["n"]), int(kv["r"]), int(kv["p"])
+        salt, key = base64.b64decode(salt_b64), base64.b64decode(key_b64)
+    except (ValueError, KeyError):
+        return False
+    candidate = hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, dklen=len(key))
+    return hmac.compare_digest(candidate, key)
+
+
+class Users:
+    """The ``users.toml`` file."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+
+    def _load(self) -> list[dict]:
+        if not self.path.exists():
+            return []
+        with open(self.path, "rb") as f:
+            return list(tomllib.load(f).get("users", []))
+
+    def _save(self, users: list[dict]) -> None:
+        _write_toml({"users": users}, self.path)
+
+    def names(self) -> list[str]:
+        return [u["name"] for u in self._load()]
+
+    def add(self, name: str, password: str) -> None:
+        users = self._load()
+        if any(u["name"] == name for u in users):
+            raise ValueError(f"user {name!r} exists")
+        users.append(
+            {"name": name, "hash": hash_password(password), "created": iso_z(datetime.now(UTC))}
+        )
+        self._save(users)
+
+    def remove(self, name: str) -> None:
+        users = self._load()
+        kept = [u for u in users if u["name"] != name]
+        if len(kept) == len(users):
+            raise ValueError(f"no user {name!r}")
+        self._save(kept)
+
+    def verify(self, name: str, password: str) -> bool:
+        for u in self._load():
+            if u["name"] == name:
+                return verify_password(password, u["hash"])
+        return False
+
+
+class Sessions:
+    """Signed session tokens with a secret in ``secret_path`` (created with mode 600)."""
+
+    def __init__(self, secret_path: Path, max_age_s: int = 30 * 86400) -> None:
+        self.secret_path = Path(secret_path)
+        self.max_age_s = max_age_s
+        if not self.secret_path.exists():
+            self.secret_path.parent.mkdir(parents=True, exist_ok=True)
+            self.secret_path.write_bytes(os.urandom(32))
+            self.secret_path.chmod(0o600)
+        self._secret = self.secret_path.read_bytes()
+
+    def _sign(self, payload: str) -> str:
+        return hmac.new(self._secret, payload.encode(), hashlib.sha256).hexdigest()
+
+    def issue(self, name: str, now: datetime) -> str:
+        payload = base64.urlsafe_b64encode(f"{name}|{iso_z(now)}".encode()).decode().rstrip("=")
+        return f"{payload}.{self._sign(payload)}"
+
+    def verify(self, token: str, now: datetime) -> str | None:
+        """The user name when the signature holds and the token is younger than ``max_age_s``."""
+        try:
+            payload, sig = token.split(".")
+        except ValueError:
+            return None
+        if not hmac.compare_digest(self._sign(payload), sig):
+            return None
+        try:
+            padded = payload + "=" * (-len(payload) % 4)
+            name, issued = base64.urlsafe_b64decode(padded).decode().split("|")
+            age = (now - parse_iso(issued)).total_seconds()
+        except (ValueError, UnicodeDecodeError):
+            return None
+        if age < 0 or age > self.max_age_s:
+            return None
+        return name

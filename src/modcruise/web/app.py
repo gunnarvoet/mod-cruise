@@ -17,14 +17,15 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from sse_starlette import EventSourceResponse
 
 from modcruise import export, geo, importer, track
+from modcruise.auth import Sessions, Users
 from modcruise.basemap import colormap_stops
 from modcruise.bathymetry import Bathymetry
 from modcruise.cruise import Cruise, StaleVersionError, _write_toml
@@ -38,7 +39,9 @@ from modcruise.web.live_state import LiveState, ReplayClock, WallClock
 
 STATIC_DIR = Path(__file__).parent / "static"
 AUTHOR = "editor"
-"""Author recorded on saves until accounts exist."""
+"""Author recorded on saves in solo mode, which has no accounts."""
+COOKIE = "modcruise_session"
+SESSION_DAYS = 30
 EXPORT_TYPES = {
     "csv": "text/csv",
     "nc": "application/x-netcdf",
@@ -104,6 +107,19 @@ def _page(name: str) -> FileResponse:
     return FileResponse(path)
 
 
+def _safe_next(value: str | None) -> str:
+    """A relative path to return to after login; anything else goes to the editor."""
+    if value and value.startswith("/") and not value.startswith("//"):
+        return value
+    return "/edit"
+
+
+def _login_page(error: str = "", next_path: str = "/edit", status: int = 200) -> HTMLResponse:
+    html = (STATIC_DIR / "login.html").read_text()
+    html = html.replace("{error}", error).replace("{next}", _safe_next(next_path))
+    return HTMLResponse(html, status_code=status)
+
+
 def create_app(cruise_dir: Path) -> FastAPI:
     """Build the application for one cruise directory."""
     cruise = Cruise.open(Path(cruise_dir))
@@ -131,13 +147,60 @@ def create_app(cruise_dir: Path) -> FastAPI:
     app.state.bathy = bathy
     app.state.live = live
 
+    # accounts: ship mode only; solo mode has no login and records "editor"
+    users = Users(cruise.path / "users.toml")
+    sessions = Sessions(cruise.path / "session.key") if ship_mode else None
+
+    def current_user(request: Request) -> str | None:
+        if sessions is None:
+            return AUTHOR
+        token = request.cookies.get(COOKIE)
+        if not token:
+            return None
+        return sessions.verify(token, datetime.now(UTC))
+
+    def require_editor(request: Request) -> str:
+        """The author name for a writing route. 401 for API calls without a session."""
+        user = current_user(request)
+        if user is None:
+            raise HTTPException(401, "login required")
+        return user
+
     @app.get("/")
     def index():
         return _page("ship.html" if ship_mode else "index.html")
 
     @app.get("/edit")
-    def edit_page():
+    def edit_page(request: Request):
+        if current_user(request) is None:
+            return RedirectResponse("/login?next=/edit", status_code=303)
         return _page("index.html")
+
+    @app.get("/login")
+    def login_form(next: str = "/edit"):
+        return _login_page(next_path=next)
+
+    @app.post("/login")
+    def login(name: str = Form(""), password: str = Form(""), next: str = Form("/edit")):
+        if sessions is None:
+            return RedirectResponse(_safe_next(next), status_code=303)
+        if not users.verify(name, password):
+            return _login_page("wrong name or password", next, status=401)
+        response = RedirectResponse(_safe_next(next), status_code=303)
+        response.set_cookie(
+            COOKIE,
+            sessions.issue(name, datetime.now(UTC)),
+            max_age=SESSION_DAYS * 86400,
+            httponly=True,
+            samesite="lax",
+        )
+        return response
+
+    @app.post("/logout")
+    def logout():
+        response = RedirectResponse("/", status_code=303)
+        response.delete_cookie(COOKIE)
+        return response
 
     @app.get("/ship")
     def ship_page():
@@ -185,9 +248,9 @@ def create_app(cruise_dir: Path) -> FastAPI:
         return compute_response(plan, cruise, drop=drop)
 
     @app.post("/api/plan/save")
-    def save(body: SaveBody):
+    def save(body: SaveBody, author: str = Depends(require_editor)):
         try:
-            saved = cruise.save(body.plan, author=AUTHOR, message=body.message, force=body.force)
+            saved = cruise.save(body.plan, author=author, message=body.message, force=body.force)
         except StaleVersionError:
             current = cruise._current_version()
             return JSONResponse(
@@ -200,9 +263,9 @@ def create_app(cruise_dir: Path) -> FastAPI:
         return _plan_dict(saved)
 
     @app.post("/api/plan/restore")
-    def restore(body: RestoreBody):
+    def restore(body: RestoreBody, author: str = Depends(require_editor)):
         try:
-            restored = cruise.restore(body.version, author=AUTHOR, message=body.message)
+            restored = cruise.restore(body.version, author=author, message=body.message)
         except FileNotFoundError:
             raise HTTPException(404, f"no version {body.version}") from None
         live.on_plan_changed()
@@ -247,7 +310,7 @@ def create_app(cruise_dir: Path) -> FastAPI:
         }
 
     @app.post("/api/import")
-    def import_items(body: ImportBody):
+    def import_items(body: ImportBody, author: str = Depends(require_editor)):
         try:
             if body.format == "text":
                 result = importer.parse_text(body.content)
@@ -314,7 +377,7 @@ def create_app(cruise_dir: Path) -> FastAPI:
         return json.loads(f.read_text())
 
     @app.put("/api/layers/scratch")
-    def put_scratch(fc: dict):
+    def put_scratch(fc: dict, author: str = Depends(require_editor)):
         d = layers_dir / "scratch"
         d.mkdir(parents=True, exist_ok=True)
         _write_toml({"kind": "features", "title": "Scratch"}, d / "manifest.toml")
@@ -358,7 +421,7 @@ def create_app(cruise_dir: Path) -> FastAPI:
         }
 
     @app.put("/api/pod/notes")
-    def put_pod_notes(body: NotesBody):
+    def put_pod_notes(body: NotesBody, author: str = Depends(require_editor)):
         pod_dir.mkdir(parents=True, exist_ok=True)
         (pod_dir / f"notes-{body.day.isoformat()}.txt").write_text(body.notes)
         return {"ok": True}
