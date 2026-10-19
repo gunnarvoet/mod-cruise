@@ -231,7 +231,8 @@ def create_app(cruise_dir: Path) -> FastAPI:
         if fmt == "geojson":
             return JSONResponse(export.to_geojson(schedule, plan), headers=headers)
         if fmt == "kml":
-            return Response(export.to_kml(schedule, plan), media_type=EXPORT_TYPES[fmt], headers=headers)
+            kml = export.to_kml(schedule, plan)
+            return Response(kml, media_type=EXPORT_TYPES[fmt], headers=headers)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / filename
             if fmt == "csv":

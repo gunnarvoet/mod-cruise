@@ -1,8 +1,13 @@
-// Wiring for the editor page. Task 7 state: shows the basemap from a manifest
-// fetched from /basemap/manifest.json when present, else from built-in
-// Madeira defaults, with the layer toggles and the contour interval field.
+// Wiring for the editor page: loads the cruise and the plan, keeps the state,
+// calls compute after every edit, and renders the three columns and the map.
 
+import { api } from "./api.js";
 import { createMap } from "./map.js";
+import { createState } from "./state.js";
+import { renderSchedule } from "./schedule.js";
+import { renderDiff, renderItemPanel, renderParams, renderVersions } from "./panels.js";
+import { destination } from "./geo.js";
+import { itemPositions, newItem } from "./items.js";
 
 // Script errors land in the readout, so a broken page says why instead of staying dark.
 window.__errors = [];
@@ -14,41 +19,387 @@ function showError(text) {
 window.addEventListener("error", (ev) => showError(ev.message));
 window.addEventListener("unhandledrejection", (ev) => showError(String(ev.reason)));
 
-const FALLBACK_MANIFEST = {
-  box: [-17.6, -16.0, 32.0, 33.4],
-  max_zoom: 14,
-  global_max_zoom: 6,
+const $ = (id) => document.getElementById(id);
+
+const cruise = await api.getCruise();
+const manifest = cruise.manifest ?? {
+  box: [-180, 180, -60, 60],
+  max_zoom: 6,
   contour_interval_m: 200,
   thick_contours_m: [1000, 2000, 3000, 4000],
   shore_contour_m: 100,
   colormap: "Blues_r",
 };
+const handle = createMap($("map"), manifest, { editable: true });
+const state = createState({ storage: window.localStorage, cruiseId: cruise.config.cruise_id });
+window.mapHandle = handle;
+window.appState = state;
 
-async function loadManifest() {
-  try {
-    const r = await fetch("/basemap/manifest.json");
-    if (r.ok) return await r.json();
-  } catch (e) {
-    /* fall through to the defaults */
-  }
-  return FALLBACK_MANIFEST;
+const ui = {
+  result: null,
+  prevResult: null,
+  viewing: null, // version number when a version is open read-only
+  compare: null,
+  comparePlan: null,
+  unlocked: false,
+  budgetOpen: false,
+  busy: false,
+};
+
+// ----- rendering --------------------------------------------------------
+
+function selectedItem() {
+  const id = [...state.selection][0];
+  return id ? state.plan.items.find((it) => it.id === id) : null;
 }
 
-const manifest = await loadManifest();
-const handle = createMap(document.getElementById("map"), manifest, { editable: true });
-window.mapHandle = handle;
+function renderAll() {
+  renderSchedule($("schedule"), state, ui.result, scheduleHandlers);
+  renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers);
+  renderDiff($("diff-panel"), state.plan, ui.comparePlan, ui.compare);
+  renderParams($("params-panel"), state, ui);
+  renderVersions($("versions-panel"), cruise, ui, versionHandlers);
+  renderActions();
+  handle.setPlan(state.plan, ui.result, state.selection);
+  document.dispatchEvent(new CustomEvent("modcruise:render"));
+}
 
-document.getElementById("contour-interval").value = manifest.contour_interval_m;
-document.getElementById("contour-interval").addEventListener("change", (ev) => {
+function renderActions() {
+  const c = $("actions-panel");
+  c.replaceChildren();
+  const h = document.createElement("h4");
+  h.textContent = `Plan v${state.baseVersion ?? "?"}${state.dirty ? " (unsaved edits)" : ""}${ui.viewing ? ` · viewing v${ui.viewing} read-only` : ""}`;
+  c.append(h);
+  const tools = document.createElement("div");
+  tools.className = "tools";
+  const btn = (label, fn, title) => {
+    const b = document.createElement("button");
+    b.className = "tool";
+    b.textContent = label;
+    if (title) b.title = title;
+    b.addEventListener("click", fn);
+    tools.append(b);
+    return b;
+  };
+  btn("undo", () => state.undo(), "Ctrl+Z").disabled = !state.canUndo;
+  btn("redo", () => state.redo(), "Ctrl+Shift+Z").disabled = !state.canRedo;
+  btn("save", () => save(), "write a new version").disabled = Boolean(ui.viewing);
+  if (ui.viewing) btn("back to current", () => loadCurrent());
+  c.append(tools);
+  const exp = document.createElement("div");
+  exp.className = "tools";
+  exp.append("export: ");
+  for (const fmt of ["csv", "nc", "geojson", "kml"]) {
+    const a = document.createElement("a");
+    a.className = "tool";
+    a.textContent = fmt;
+    a.href = api.exportUrl(fmt, ui.coords ?? "dm");
+    exp.append(a);
+  }
+  const print = document.createElement("a");
+  print.className = "tool";
+  print.textContent = "plan of the day";
+  print.href = `/pod?day=${(ui.result?.rows?.[0]?.arrive ?? new Date().toISOString()).slice(0, 10)}`;
+  print.target = "_blank";
+  exp.append(print);
+  c.append(exp);
+}
+
+// ----- compute after every change --------------------------------------
+
+let computeSeq = 0;
+async function recompute(label) {
+  const seq = ++computeSeq;
+  let result;
+  try {
+    result = await api.compute(state.plan);
+  } catch (e) {
+    showError(`compute: ${e.message}`);
+    return;
+  }
+  if (seq !== computeSeq) return; // a newer edit is in flight
+  // A hard zone violation introduced by this edit refuses the edit. Imports,
+  // restores, loads, and undo never pass through this gate.
+  const gated = !["load", "saved", "undo", "redo", "revert", "select", "import", "restore"].includes(label);
+  if (gated && ui.result) {
+    const before = new Set(ui.result.violations.map((v) => v.key));
+    const fresh = result.violations.filter((v) => v.mode === "hard" && !before.has(v.key));
+    if (fresh.length) {
+      const names = fresh.map((v) => `${state.plan.items.find((i) => i.id === v.item_id)?.name ?? v.item_id} inside ${v.zone_name}`).join(", ");
+      state.revertLast();
+      banner(`Edit refused: ${names} (hard standoff).`, 4000);
+      return;
+    }
+  }
+  ui.prevResult = ui.result;
+  ui.result = result;
+  renderAll();
+}
+
+state.on("change", (ev) => {
+  if (ev.label === "select") {
+    renderSchedule($("schedule"), state, ui.result, scheduleHandlers);
+    renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers);
+    handle.setPlan(state.plan, ui.result, state.selection);
+    return;
+  }
+  recompute(ev.label);
+});
+
+// ----- handlers ----------------------------------------------------------
+
+const scheduleHandlers = {
+  center: () => handle.center(),
+  depthAt: (lat, lon) => api.depth(lat, lon).catch(() => ({ depth: null, grid: null })),
+  dropPreview: (id) => api.compute(state.plan, id),
+  restartFromNow() {
+    const rows = ui.result?.rows ?? [];
+    const current = rows.find((r) => !r.frozen && state.plan.items.find((i) => i.id === r.item_id)?.actual?.arrived) ?? rows.find((r) => !r.frozen);
+    if (!current) return;
+    state.apply("restart from now", (p) => {
+      p.anchor = { item_id: current.item_id, depart: new Date().toISOString().slice(0, 19) + "Z" };
+    });
+  },
+  toggleBudget() {
+    ui.budgetOpen = !ui.budgetOpen;
+    document.dispatchEvent(new CustomEvent("modcruise:budget", { detail: ui.budgetOpen }));
+  },
+  openImport() {
+    document.dispatchEvent(new CustomEvent("modcruise:import"));
+  },
+};
+
+const panelHandlers = {
+  moveTo: (id, lat, lon) => moveItemTo(id, lat, lon),
+  async refetchDepth(item) {
+    const pos = itemPositions(item)[0];
+    const d = await api.depth(pos[0], pos[1]);
+    state.apply("grid depth", (p) => {
+      const it = p.items.find((x) => x.id === item.id);
+      it.depth = d.depth;
+      it.depth_grid = d.grid;
+      it.depth_source = "grid";
+    });
+  },
+  placeAt(itemId, refId, distance, bearing) {
+    const ref = state.plan.items.find((x) => x.id === refId);
+    const from = itemPositions(ref);
+    const [lat, lon] = destination(from[from.length - 1][0], from[from.length - 1][1], bearing, distance);
+    moveItemTo(itemId, lat, lon);
+  },
+  duplicate(id) {
+    const src = state.plan.items.find((x) => x.id === id);
+    const copy = structuredClone(src);
+    const fresh = newItem(src.kind === "hazard" ? "hazard" : src.kind, `${src.name} copy`, 0, 0);
+    copy.id = fresh.id;
+    copy.name = fresh.name;
+    copy.actual = { arrived: null, departed: null };
+    state.apply("duplicate", (p) => {
+      const idx = p.items.findIndex((x) => x.id === id);
+      p.items.splice(idx + 1, 0, copy);
+    });
+    state.select(copy.id);
+  },
+  openProfile() {
+    document.dispatchEvent(new CustomEvent("modcruise:profile"));
+  },
+};
+
+// Move a positioned item and take its depth from the grid unless the depth was typed.
+export async function moveItemTo(itemId, lat, lon) {
+  const item = state.plan.items.find((x) => x.id === itemId);
+  if (!item?.position) return;
+  let d = null;
+  if (item.depth_source !== "user" && (item.kind === "station" || item.kind === "mooring")) d = await api.depth(lat, lon);
+  state.apply("move", (p) => {
+    const it = p.items.find((x) => x.id === itemId);
+    it.position = { lat, lon };
+    if (d) {
+      it.depth = d.depth;
+      it.depth_grid = d.grid;
+      it.depth_source = "grid";
+    }
+  });
+  flashRow(itemId);
+}
+window.moveItemTo = moveItemTo;
+
+export function flashRow(id) {
+  const tr = document.querySelector(`#schedule tr[data-id="${id}"]`);
+  if (tr) {
+    tr.classList.remove("flash");
+    void tr.offsetWidth;
+    tr.classList.add("flash");
+  }
+}
+
+const versionHandlers = {
+  async open(version) {
+    const plan = await api.getPlan(version);
+    ui.viewing = version;
+    state.load(plan);
+    banner(`Viewing v${version} read-only.`, 0, [["back to current", () => loadCurrent()]]);
+  },
+  async compare(version) {
+    ui.compare = version;
+    ui.comparePlan = version == null ? null : await api.getPlan(version);
+    handle.setGhosts(ui.comparePlan);
+    renderAll();
+  },
+  async restore(version) {
+    const message = window.prompt(`Restore v${version} as a new version. Message:`, `restore v${version}`);
+    if (message == null) return;
+    const saved = await api.restore(version, message);
+    await refreshCruise();
+    ui.viewing = null;
+    state.markSaved(saved);
+    banner(`Restored v${version} as v${saved.meta.version}.`, 3000);
+  },
+};
+
+// ----- save, load, draft, events ----------------------------------------
+
+async function refreshCruise() {
+  const c = await api.getCruise();
+  cruise.versions = c.versions;
+  cruise.current_version = c.current_version;
+}
+
+async function save(force = false) {
+  const message = window.prompt("Save as a new version. Message:", "");
+  if (message == null) return;
+  await saveWith(message, force);
+}
+
+async function saveWith(message, force) {
+  try {
+    const saved = await api.savePlan(state.plan, message, force);
+    await refreshCruise();
+    state.markSaved(saved);
+    document.dispatchEvent(new CustomEvent("modcruise:saved"));
+    banner(`Saved v${saved.meta.version}.`, 2500);
+  } catch (e) {
+    if (e.status === 409) {
+      banner(`A newer version (v${e.body.current_version}) is on disk.`, 0, [
+        ["reload it (your draft stays)", () => loadCurrent({ keepDraft: true })],
+        ["force save", () => saveWith(message, true)],
+      ]);
+    } else {
+      banner(`Save failed: ${e.detail}`, 6000);
+    }
+  }
+}
+
+async function loadCurrent({ keepDraft = false } = {}) {
+  const plan = await api.getPlan();
+  ui.viewing = null;
+  if (!keepDraft) state.clearDraft();
+  state.load(plan);
+  hideBanner();
+}
+
+function banner(text, ms = 0, buttons = []) {
+  const b = $("banner");
+  b.replaceChildren(text);
+  for (const [label, fn] of buttons) {
+    const btn = document.createElement("button");
+    btn.textContent = label;
+    btn.addEventListener("click", () => {
+      hideBanner();
+      fn();
+    });
+    b.append(btn);
+  }
+  const close = document.createElement("button");
+  close.textContent = "×";
+  close.addEventListener("click", hideBanner);
+  b.append(close);
+  b.hidden = false;
+  if (ms) setTimeout(() => (b.textContent === text || b.firstChild?.textContent === text) && hideBanner(), ms);
+}
+function hideBanner() {
+  $("banner").hidden = true;
+}
+window.banner = banner;
+
+async function boot() {
+  const plan = await api.getPlan();
+  const draft = state.draft();
+  if (draft?.plan) {
+    const newer = draft.baseVersion !== plan.meta?.version;
+    const text = newer
+      ? `An unsaved draft based on v${draft.baseVersion} from ${draft.savedAt.slice(0, 16).replace("T", " ")} exists; the current version is v${plan.meta?.version}.`
+      : `An unsaved draft from ${draft.savedAt.slice(0, 16).replace("T", " ")} exists.`;
+    banner(text, 0, [
+      ["restore the draft", () => {
+        state.load({ ...draft.plan, meta: plan.meta });
+        state.apply("draft", () => {});
+      }],
+      ["discard it", () => {
+        state.clearDraft();
+        state.load(plan);
+      }],
+    ]);
+  }
+  state.load(plan);
+}
+
+api.events(({ current_version }) => {
+  if (current_version !== cruise.current_version) {
+    refreshCruise().then(() => {
+      renderVersions($("versions-panel"), cruise, ui, versionHandlers);
+      if (!ui.viewing && current_version !== state.baseVersion) {
+        banner(`A newer version (v${current_version}) was saved on disk.`, 0, [["load it", () => loadCurrent()]]);
+      }
+    });
+  }
+});
+
+document.addEventListener("keydown", (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") {
+    const tag = document.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    ev.preventDefault();
+    if (ev.shiftKey) state.redo();
+    else state.undo();
+  }
+});
+
+// ----- layer panel -------------------------------------------------------
+
+$("contour-interval").value = manifest.contour_interval_m;
+$("contour-interval").addEventListener("change", (ev) => {
   const v = Number(ev.target.value);
   if (v > 0) handle.setContourInterval(v);
 });
 for (const box of document.querySelectorAll("#layers input[type=checkbox]")) {
   box.addEventListener("change", () => handle.setLayerVisible(box.dataset.layer, box.checked));
 }
-
-const readout = document.getElementById("readout");
-handle.map.on("mousemove", (ev) => {
-  const { lat, lng } = ev.lngLat;
-  readout.textContent = `${lat.toFixed(4)}  ${lng.toFixed(4)}  z${handle.map.getZoom().toFixed(1)}`;
+api.colormaps().then((maps) => {
+  const sel = $("colormap");
+  for (const name of Object.keys(maps)) {
+    const o = document.createElement("option");
+    o.value = name;
+    o.textContent = name;
+    if (name === manifest.colormap) o.selected = true;
+    sel.append(o);
+  }
+  if (maps[manifest.colormap]) handle.setColormap(maps[manifest.colormap]);
+  sel.addEventListener("change", () => handle.setColormap(maps[sel.value]));
 });
+
+handle.on("select", ({ id, extend }) => {
+  if (id) state.select(id, extend);
+  else if (!extend) state.clearSelection();
+});
+
+export { state, handle, ui, cruise, api, recompute, renderAll, banner };
+window.editor = { state, handle, ui, cruise, api, renderAll, moveItemTo };
+
+await boot();
+const editing = await import("./editing.js").catch(() => null);
+if (editing?.setupEditing) editing.setupEditing(window.editor);
+const tools = await import("./tools.js").catch(() => null);
+if (tools?.setupTools) tools.setupTools(window.editor);
+const extras = await import("./extras.js").catch(() => null);
+if (extras?.setupExtras) extras.setupExtras(window.editor);

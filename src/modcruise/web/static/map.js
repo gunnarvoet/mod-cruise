@@ -1,14 +1,18 @@
-// The map: basemap layers from the terrain tiles, plus the item layers and
-// interaction modes added by later modules. The ship page imports this with
-// `editable: false`.
+// The map: basemap layers from the terrain tiles, the plan's items, route, zones,
+// ghosts, and selection. Editing modes come from editing.js (Task 13). The
+// ship page imports this with `editable: false`.
 
 // The vendored ES build has named exports only, so import the namespace.
 import * as maplibregl from "./vendor/maplibre-gl.mjs";
 import mlcontour from "./vendor/maplibre-contour.mjs";
+import { itemPositions } from "./items.js";
 
 const TERRAIN_URL = "/basemap/terrain/{z}/{x}/{y}.png";
 const GLYPHS_URL = "/static/vendor/fonts/{fontstack}/{range}.pbf";
 const FONT = ["Open Sans Regular"];
+const EMPTY = { type: "FeatureCollection", features: [] };
+// Web Mercator meters per pixel at zoom 0 on the equator.
+const MPP0 = 156543.03392804097;
 
 // Default sea ramp used until the server sends colormap stops.
 const DEFAULT_STOPS = [
@@ -34,10 +38,19 @@ function thresholds(interval, major, maxZoom) {
     let minor = interval;
     if (z <= 4) minor = Math.max(interval, 2000);
     else if (z <= 7) minor = Math.max(interval, 1000);
-    const maj = Math.max(major, minor);
-    out[z] = [minor, maj];
+    out[z] = [minor, Math.max(major, minor)];
   }
   return out;
+}
+
+// A zoom-scaled pixel size for a radius in nautical miles at a latitude, as a
+// MapLibre expression: px = k * 2^zoom.
+function zoomScaled(key) {
+  return ["interpolate", ["exponential", 2], ["zoom"], 0, ["get", key], 24, ["*", ["get", key], 2 ** 24]];
+}
+
+function kFor(radiusNm, lat) {
+  return (radiusNm * 1852) / (MPP0 * Math.cos((lat * Math.PI) / 180));
 }
 
 export function createMap(container, manifest, options = {}) {
@@ -46,7 +59,7 @@ export function createMap(container, manifest, options = {}) {
   const box = manifest.box ?? [-180, 180, -60, 60];
   let interval = manifest.contour_interval_m ?? 200;
   let thick = manifest.thick_contours_m ?? [1000, 2000, 3000, 4000];
-  let major = thick.length > 1 ? thick[1] - thick[0] : thick[0] ?? 1000;
+  let major = thick.length > 1 ? thick[1] - thick[0] : (thick[0] ?? 1000);
 
   // The contour worker runs from a blob URL and cannot resolve a root-relative
   // path, so it gets the absolute tile URL.
@@ -65,14 +78,15 @@ export function createMap(container, manifest, options = {}) {
       version: 8,
       glyphs: GLYPHS_URL,
       sources: {
-        terrain: {
-          type: "raster-dem",
-          tiles: [TERRAIN_URL],
-          encoding: "mapbox",
-          tileSize: 256,
-          maxzoom: maxZoom,
-        },
-        isobath: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        terrain: { type: "raster-dem", tiles: [TERRAIN_URL], encoding: "mapbox", tileSize: 256, maxzoom: maxZoom },
+        isobath: { type: "geojson", data: EMPTY },
+        zones: { type: "geojson", data: EMPTY },
+        route: { type: "geojson", data: EMPTY },
+        ghosts: { type: "geojson", data: EMPTY },
+        lines: { type: "geojson", data: EMPTY },
+        points: { type: "geojson", data: EMPTY },
+        scratch: { type: "geojson", data: EMPTY },
+        preview: { type: "geojson", data: EMPTY },
       },
       layers: [
         { id: "background", type: "background", paint: { "background-color": "#9ecae1" } },
@@ -80,10 +94,7 @@ export function createMap(container, manifest, options = {}) {
           id: "relief",
           type: "color-relief",
           source: "terrain",
-          paint: {
-            "color-relief-color": ["interpolate", ["linear"], ["elevation"], ...flatten(DEFAULT_STOPS)],
-            "color-relief-opacity": 1,
-          },
+          paint: { "color-relief-color": ["interpolate", ["linear"], ["elevation"], ...flatten(DEFAULT_STOPS)] },
         },
         {
           id: "hillshade",
@@ -96,11 +107,150 @@ export function createMap(container, manifest, options = {}) {
             "hillshade-illumination-direction": 315,
           },
         },
+        { id: "isobath", type: "line", source: "isobath", paint: { "line-color": "#ffd166", "line-width": 2.5 } },
         {
-          id: "isobath",
+          id: "zones-fill",
+          type: "circle",
+          source: "zones",
+          filter: ["==", ["geometry-type"], "Point"],
+          paint: {
+            "circle-radius": zoomScaled("k"),
+            "circle-color": ["match", ["get", "mode"], "hard", "#ff6b6b", "#ffd166"],
+            "circle-opacity": 0.12,
+            "circle-stroke-color": ["match", ["get", "mode"], "hard", "#ff6b6b", "#ffd166"],
+            "circle-stroke-width": 1,
+          },
+        },
+        {
+          id: "zones-line",
           type: "line",
-          source: "isobath",
-          paint: { "line-color": "#ffd166", "line-width": 2.5 },
+          source: "zones",
+          filter: ["==", ["geometry-type"], "LineString"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-width": zoomScaled("k2"),
+            "line-color": ["match", ["get", "mode"], "hard", "#ff6b6b", "#ffd166"],
+            "line-opacity": 0.18,
+          },
+        },
+        {
+          id: "ghost-lines",
+          type: "line",
+          source: "ghosts",
+          filter: ["==", ["geometry-type"], "LineString"],
+          paint: { "line-color": "#aaaaaa", "line-width": 1.5, "line-dasharray": [2, 2] },
+        },
+        {
+          id: "ghost-points",
+          type: "circle",
+          source: "ghosts",
+          filter: ["==", ["geometry-type"], "Point"],
+          paint: { "circle-radius": 5, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#aaaaaa", "circle-stroke-width": 1.5 },
+        },
+        {
+          id: "route",
+          type: "line",
+          source: "route",
+          paint: { "line-color": "#dddddd", "line-width": 1.5, "line-dasharray": [3, 3] },
+        },
+        {
+          id: "scratch-fill",
+          type: "fill",
+          source: "scratch",
+          filter: ["==", ["geometry-type"], "Polygon"],
+          paint: { "fill-color": "#7bd88f", "fill-opacity": 0.15, "fill-outline-color": "#7bd88f" },
+        },
+        {
+          id: "scratch-line",
+          type: "line",
+          source: "scratch",
+          filter: ["any", ["==", ["geometry-type"], "LineString"], ["==", ["geometry-type"], "Polygon"]],
+          paint: { "line-color": "#7bd88f", "line-width": 1.5 },
+        },
+        {
+          id: "scratch-points",
+          type: "circle",
+          source: "scratch",
+          filter: ["==", ["geometry-type"], "Point"],
+          paint: { "circle-radius": 4, "circle-color": "#7bd88f" },
+        },
+        {
+          id: "scratch-labels",
+          type: "symbol",
+          source: "scratch",
+          layout: { "text-field": ["get", "label"], "text-font": FONT, "text-size": 11, "text-offset": [0, 1.2], "text-anchor": "top" },
+          paint: { "text-color": "#7bd88f", "text-halo-color": "#000", "text-halo-width": 1 },
+        },
+        {
+          id: "lines",
+          type: "line",
+          source: "lines",
+          layout: { "line-cap": "round" },
+          paint: {
+            "line-color": ["case", ["get", "selected"], "#ffd166", ["==", ["get", "kind"], "hazard"], "#ff6b6b", ["get", "done"], "#777777", "#ffffff"],
+            "line-width": ["case", ["get", "selected"], 4, 2.5],
+            "line-dasharray": ["case", ["==", ["get", "kind"], "hazard"], ["literal", [4, 2]], ["literal", [1, 0]]],
+          },
+        },
+        {
+          id: "line-ends",
+          type: "circle",
+          source: "lines",
+          filter: ["==", ["geometry-type"], "Point"],
+          paint: {
+            "circle-radius": 4,
+            "circle-color": ["case", ["get", "selected"], "#ffd166", "#ffffff"],
+          },
+        },
+        {
+          id: "points",
+          type: "circle",
+          source: "points",
+          paint: {
+            "circle-radius": ["case", ["get", "selected"], 8, ["==", ["get", "kind"], "port"], 6, 5],
+            "circle-color": ["case", ["get", "done"], "#555555", ["==", ["get", "kind"], "port"], "#dddddd", "rgba(0,0,0,0.3)"],
+            "circle-stroke-color": ["case", ["get", "selected"], "#ffd166", ["get", "hard"], "#ff6b6b", ["get", "warn"], "#ffb347", ["==", ["get", "priority"], "optional"], "#8a8a8a", "#ffffff"],
+            "circle-stroke-width": ["case", ["get", "selected"], 3, 2],
+          },
+        },
+        {
+          id: "labels",
+          type: "symbol",
+          source: "points",
+          layout: {
+            "text-field": ["get", "label"],
+            "text-font": FONT,
+            "text-size": 11,
+            "text-offset": [0.9, 0],
+            "text-anchor": "left",
+            "text-allow-overlap": true,
+          },
+          paint: {
+            "text-color": ["case", ["get", "selected"], "#ffd166", ["get", "done"], "#999999", "#ffffff"],
+            "text-halo-color": "#000000",
+            "text-halo-width": 1.2,
+          },
+        },
+        {
+          id: "line-labels",
+          type: "symbol",
+          source: "lines",
+          filter: ["==", ["geometry-type"], "LineString"],
+          layout: { "symbol-placement": "line-center", "text-field": ["get", "label"], "text-font": FONT, "text-size": 11, "text-offset": [0, -1] },
+          paint: { "text-color": "#ffffff", "text-halo-color": "#000000", "text-halo-width": 1.2 },
+        },
+        {
+          id: "preview-line",
+          type: "line",
+          source: "preview",
+          paint: { "line-color": "#ffd166", "line-width": 1.5, "line-dasharray": [2, 2] },
+        },
+        {
+          id: "preview-points",
+          type: "circle",
+          source: "preview",
+          filter: ["==", ["geometry-type"], "Point"],
+          paint: { "circle-radius": 5, "circle-color": "rgba(255,209,102,0.5)", "circle-stroke-color": "#ffd166", "circle-stroke-width": 1.5 },
         },
       ],
     },
@@ -118,6 +268,9 @@ export function createMap(container, manifest, options = {}) {
   // handler can show them; MapLibre otherwise only logs them to the console.
   map.on("error", (ev) => {
     const text = ev?.error?.message ?? String(ev?.error ?? ev);
+    // Box tiles exist only inside the box above the global zoom, so a 404 for a
+    // terrain tile is expected there and the parent tile shows instead.
+    if (/404/.test(text) && /\/basemap\/terrain\//.test(text)) return;
     (window.__errors ??= []).push(`map: ${text}`);
     console.error("map error", ev?.error ?? ev);
   });
@@ -143,11 +296,7 @@ export function createMap(container, manifest, options = {}) {
         "source-layer": "contours",
         filter: ["<=", ["get", "ele"], 0],
         layout: { visibility: contoursVisible ? "visible" : "none" },
-        paint: {
-          "line-color": "#1f3b55",
-          "line-opacity": 0.8,
-          "line-width": ["match", ["get", "level"], 1, 1.4, 0.6],
-        },
+        paint: { "line-color": "#1f3b55", "line-opacity": 0.8, "line-width": ["match", ["get", "level"], 1, 1.4, 0.6] },
       },
       "isobath",
     );
@@ -179,6 +328,120 @@ export function createMap(container, manifest, options = {}) {
 
   map.on("load", addContours);
 
+  // Pending source data set before the style loaded is applied on load.
+  const pending = {};
+  function setData(source, data) {
+    if (!map.isStyleLoaded()) {
+      pending[source] = data;
+      return;
+    }
+    const s = map.getSource(source);
+    if (s) s.setData(data);
+    else pending[source] = data;
+  }
+  map.on("load", () => {
+    for (const [source, data] of Object.entries(pending)) map.getSource(source)?.setData(data);
+  });
+
+  const selectListeners = [];
+  const ITEM_LAYERS = ["points", "lines", "line-ends"];
+  map.on("click", (ev) => {
+    const hits = map.queryRenderedFeatures(ev.point, { layers: ITEM_LAYERS });
+    const id = hits.length ? hits[0].properties.id : null;
+    for (const fn of selectListeners) fn({ id, extend: ev.originalEvent.shiftKey, lngLat: ev.lngLat });
+  });
+  for (const layer of ITEM_LAYERS) {
+    map.on("mouseenter", layer, () => {
+      map.getCanvas().style.cursor = "pointer";
+    });
+    map.on("mouseleave", layer, () => {
+      map.getCanvas().style.cursor = "";
+    });
+  }
+
+  function featuresFor(plan, result, selection) {
+    const rowsById = new Map((result?.rows ?? []).map((r) => [r.item_id, r]));
+    const hardIds = new Set((result?.violations ?? []).filter((v) => v.mode === "hard").map((v) => v.item_id));
+    const softIds = new Set((result?.violations ?? []).filter((v) => v.mode === "soft").map((v) => v.item_id));
+    const points = [];
+    const lines = [];
+    for (const item of plan.items) {
+      const row = rowsById.get(item.id);
+      const props = {
+        id: item.id,
+        kind: item.kind,
+        label: item.name,
+        priority: item.priority,
+        selected: selection.has(item.id),
+        done: Boolean(row?.frozen),
+        warn: Boolean(row?.warnings?.length) || softIds.has(item.id),
+        hard: hardIds.has(item.id),
+      };
+      if (item.position) {
+        points.push({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: [item.position.lon, item.position.lat] } });
+      } else if (item.kind === "tow") {
+        const coords = [
+          [item.start.lon, item.start.lat],
+          [item.end.lon, item.end.lat],
+        ];
+        lines.push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: coords } });
+        for (const c of coords) lines.push({ type: "Feature", properties: { ...props, label: "" }, geometry: { type: "Point", coordinates: c } });
+      } else if (item.kind === "hazard") {
+        const coords = item.points.map((p) => [p.lon, p.lat]);
+        if (coords.length > 1) lines.push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: coords } });
+        for (const c of coords) lines.push({ type: "Feature", properties: { ...props, label: coords.length > 1 ? "" : item.name }, geometry: { type: "Point", coordinates: c } });
+      }
+    }
+    return { points: { type: "FeatureCollection", features: points }, lines: { type: "FeatureCollection", features: lines } };
+  }
+
+  function routeFor(result) {
+    const coords = [];
+    for (const r of result?.rows ?? []) {
+      if (r.arrive_position) coords.push([r.arrive_position.lon, r.arrive_position.lat]);
+      if (r.depart_position && (r.depart_position.lon !== r.arrive_position?.lon || r.depart_position.lat !== r.arrive_position?.lat)) {
+        coords.push([r.depart_position.lon, r.depart_position.lat]);
+      }
+    }
+    return coords.length > 1
+      ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } }] }
+      : EMPTY;
+  }
+
+  // Active zones: watch circles of moorings in the water (deploy to recover) and
+  // every hazard standoff, scaled from nautical miles to pixels by zoom.
+  function zonesFor(plan) {
+    const p = plan.params ?? {};
+    const features = [];
+    const deployed = new Map();
+    for (const item of plan.items) {
+      if (item.kind === "mooring") {
+        if (item.action === "deploy") deployed.set(item.mooring_id, item);
+        const radius = item.watch_radius_nm ?? p.mooring?.watch_radius_nm ?? 1;
+        const mode = item.zone_mode ?? p.mooring?.zone_mode ?? "soft";
+        features.push({
+          type: "Feature",
+          properties: { id: item.id, mode, k: kFor(radius, item.position.lat) },
+          geometry: { type: "Point", coordinates: [item.position.lon, item.position.lat] },
+        });
+      } else if (item.kind === "hazard") {
+        const radius = item.standoff_nm ?? p.hazard?.standoff_nm ?? 0.5;
+        const mode = item.zone_mode ?? p.hazard?.zone_mode ?? "hard";
+        const lat0 = item.points[0].lat;
+        if (item.points.length === 1) {
+          features.push({ type: "Feature", properties: { id: item.id, mode, k: kFor(radius, lat0) }, geometry: { type: "Point", coordinates: [item.points[0].lon, lat0] } });
+        } else {
+          features.push({
+            type: "Feature",
+            properties: { id: item.id, mode, k2: 2 * kFor(radius, lat0) },
+            geometry: { type: "LineString", coordinates: item.points.map((q) => [q.lon, q.lat]) },
+          });
+        }
+      }
+    }
+    return { type: "FeatureCollection", features };
+  }
+
   const handle = {
     map,
     editable,
@@ -202,24 +465,61 @@ export function createMap(container, manifest, options = {}) {
     },
     // GeoJSON for the highlighted isobath and the shore contour; null clears it.
     setIsobathGeoJSON(fc) {
-      map.getSource("isobath").setData(fc ?? { type: "FeatureCollection", features: [] });
+      setData("isobath", fc ?? EMPTY);
     },
     setColormap(stops) {
-      map.setPaintProperty("relief", "color-relief-color", [
-        "interpolate",
-        ["linear"],
-        ["elevation"],
-        ...flatten(stops),
-      ]);
+      map.setPaintProperty("relief", "color-relief-color", ["interpolate", ["linear"], ["elevation"], ...flatten(stops)]);
     },
     setLayerVisible(name, visible) {
       const v = visible ? "visible" : "none";
-      if (name === "contours") {
-        contoursVisible = visible;
-        for (const id of contourLayers) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v);
-      } else if (map.getLayer(name)) {
-        map.setLayoutProperty(name, "visibility", v);
+      const groups = {
+        contours: contourLayers,
+        zones: ["zones-fill", "zones-line"],
+        route: ["route"],
+        labels: ["labels", "line-labels"],
+        scratch: ["scratch-fill", "scratch-line", "scratch-points", "scratch-labels"],
+        ghosts: ["ghost-lines", "ghost-points"],
+      };
+      if (name === "contours") contoursVisible = visible;
+      for (const id of groups[name] ?? [name]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v);
+    },
+    // Draw the plan's items, the route through the compute rows, and the active zones.
+    setPlan(plan, result, selection = new Set()) {
+      const { points, lines } = featuresFor(plan, result, selection);
+      setData("points", points);
+      setData("lines", lines);
+      setData("route", routeFor(result));
+      setData("zones", zonesFor(plan));
+    },
+    setGhosts(plan) {
+      if (!plan) {
+        setData("ghosts", EMPTY);
+        return;
       }
+      const features = [];
+      for (const item of plan.items) {
+        const pos = itemPositions(item);
+        if (pos.length === 1) features.push({ type: "Feature", properties: { id: item.id }, geometry: { type: "Point", coordinates: [pos[0][1], pos[0][0]] } });
+        else if (pos.length > 1) features.push({ type: "Feature", properties: { id: item.id }, geometry: { type: "LineString", coordinates: pos.map(([a, b]) => [b, a]) } });
+      }
+      setData("ghosts", { type: "FeatureCollection", features });
+    },
+    setScratch(fc) {
+      setData("scratch", fc ?? EMPTY);
+    },
+    setPreview(fc) {
+      setData("preview", fc ?? EMPTY);
+    },
+    on(event, fn) {
+      if (event === "select") selectListeners.push(fn);
+      else map.on(event, fn);
+    },
+    center() {
+      const c = map.getCenter();
+      return [c.lat, c.lng];
+    },
+    flyTo(lat, lon) {
+      map.easeTo({ center: [lon, lat] });
     },
   };
   return handle;

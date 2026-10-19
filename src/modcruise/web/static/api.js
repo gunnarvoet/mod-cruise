@@ -1,0 +1,69 @@
+// One function per server route. Every call returns parsed JSON or throws an
+// Error carrying the status and the server's detail text.
+
+class ApiError extends Error {
+  constructor(status, detail, body) {
+    super(`${status}: ${detail}`);
+    this.status = status;
+    this.detail = detail;
+    this.body = body;
+  }
+}
+
+async function call(method, url, body) {
+  const init = { method, headers: {} };
+  if (body !== undefined) {
+    init.headers["content-type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  const r = await fetch(url, init);
+  const text = await r.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch (e) {
+    data = text;
+  }
+  if (!r.ok) {
+    const detail = data && typeof data === "object" ? JSON.stringify(data.detail ?? data) : String(data);
+    throw new ApiError(r.status, detail, data);
+  }
+  return data;
+}
+
+const q = (params) =>
+  "?" +
+  Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null)
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join("&");
+
+export const api = {
+  ApiError,
+  getCruise: () => call("GET", "/api/cruise"),
+  getPlan: (version) => call("GET", version == null ? "/api/plan" : `/api/plan/${version}`),
+  compute: (plan, drop) => call("POST", `/api/compute${drop ? q({ drop }) : ""}`, plan),
+  savePlan: (plan, message, force = false) =>
+    call("POST", "/api/plan/save", { plan, message, force }),
+  restore: (version, message) => call("POST", "/api/plan/restore", { version, message }),
+  depth: (lat, lon) => call("GET", `/api/depth${q({ lat, lon })}`),
+  depths: (positions) => call("POST", "/api/depths", positions),
+  profile: (lat1, lon1, lat2, lon2, n = 200) =>
+    call("GET", `/api/profile${q({ lat1, lon1, lat2, lon2, n })}`),
+  snap: (lat, lon, depth_m, radius_nm) =>
+    call("GET", `/api/snap${q({ lat, lon, depth_m, radius_nm })}`),
+  isobath: (depth_m, west, east, south, north) =>
+    call("GET", `/api/isobath${q({ depth_m, west, east, south, north })}`),
+  importItems: (format, as, content) => call("POST", "/api/import", { format, as, content }),
+  layers: () => call("GET", "/api/layers"),
+  getLayer: (name) => call("GET", `/api/layers/${name}`),
+  putScratch: (fc) => call("PUT", "/api/layers/scratch", fc),
+  colormaps: () => call("GET", "/api/colormaps"),
+  exportUrl: (fmt, coords) => `/api/export/${fmt}${q({ coords })}`,
+  // Server-sent events: `onVersion({current_version})` fires when the version on disk changes.
+  events(onVersion) {
+    const es = new EventSource("/api/events");
+    es.addEventListener("version", (ev) => onVersion(JSON.parse(ev.data)));
+    return es;
+  },
+};
