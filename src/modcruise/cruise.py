@@ -62,14 +62,15 @@ def _table_lines(table: dict) -> list[str]:
 def _write_toml(data: dict, path: Path) -> None:
     """Write a dict as TOML: scalars, then ``[table]`` sections, then ``[[array]]`` tables.
 
-    ``None`` values are skipped. Lists of scalars become inline arrays; lists of
-    dicts become arrays of tables. Tables nest one level only.
+    ``None`` values and empty lists are skipped, so a hand-written ``[[array]]``
+    table can follow. Lists of scalars become inline arrays. Lists of dicts become
+    arrays of tables. Tables nest one level only.
     """
     lines: list[str] = []
     tables: list[tuple[str, dict]] = []
     arrays: list[tuple[str, list[dict]]] = []
     for k, v in data.items():
-        if v is None:
+        if v is None or v == []:
             continue
         if isinstance(v, dict):
             tables.append((k, v))

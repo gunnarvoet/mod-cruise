@@ -1,7 +1,7 @@
 # Shore editor and basemap: design
 
 Date: 2026-10-19
-Status: draft for review
+Status: implemented 2026-10-19 on branch feature/shore-editor
 Builds on: `docs/specs/2026-10-19-cruise-tool-design.md` (approved) and the `modcruise` library
 core on `main`.
 
@@ -142,13 +142,15 @@ the name of the grid that answered. `fill_depths` writes that name into a new op
   build time.
 
 Existing tiles are kept unless `--force`. Progress prints tile counts per zoom. Rendering is numpy
-sampling of each grid at the tile's pixel centers, nearest node, with PNG writing through Pillow.
-The global grid is 6.5 GB and is read in windows, never whole.
+sampling of each grid at the tile's pixel centers, bilinear between nodes, with PNG writing
+through Pillow. The global grid is 6.5 GB and is read in windows, never whole.
 
 Everything else is drawn in the browser from these tiles: color relief by elevation, hillshade,
-contours at the configured interval with thick lines at the configured levels and the shore
-contour, and the highlighted isobath. The user can change the contour interval and the colormap
-in the layer panel without a rebuild. Land is elevation above zero and gets a flat land color.
+contours at the configured interval with thick lines at the configured levels. The shore contour
+and the highlighted isobath are computed on the server from the source grids for the current view,
+since maplibre-contour draws multiples of an interval only. The user can change the contour
+interval and the colormap in the layer panel without a rebuild. Land is elevation above zero and
+gets a flat land color.
 
 Sizing with the defaults for the Madeira box: about 5500 global tiles and about 6500 box tiles,
 one PNG each, verified by the builder in the first task against the real grids.

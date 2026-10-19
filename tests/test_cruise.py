@@ -156,3 +156,17 @@ def test_config_round_trip_with_grids(tmp_path):
     assert back.bathymetry == cfg.bathymetry
     assert back.basemap.box == [-17.6, -16.0, 32.0, 33.4]
     assert back.grid_paths(tmp_path / "x") == [tmp_path / "x" / "fine.nc", Path("/abs/srtm.nc")]
+
+
+def test_init_config_accepts_appended_grid_tables(tmp_path):
+    """A fresh cruise.toml takes [[bathymetry]] tables appended by hand."""
+    import tomllib
+
+    c = Cruise.init(tmp_path / "X", m.CruiseConfig(name="X", ship="S", cruise_id="X1"))
+
+    cfg = c.path / "cruise.toml"
+    assert "bathymetry = []" not in cfg.read_text()
+    cfg.write_text(cfg.read_text() + '\n[[bathymetry]]\nname = "g"\npath = "g.nc"\n')
+    data = tomllib.loads(cfg.read_text())
+    assert data["bathymetry"][0]["name"] == "g"
+    assert Cruise.open(c.path).config.bathymetry[0].name == "g"

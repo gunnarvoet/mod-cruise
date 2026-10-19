@@ -142,7 +142,7 @@ def _cmd_basemap(a: argparse.Namespace) -> int:
     from modcruise.basemap import build
 
     c = Cruise.open(a.dir)
-    counts = build(c, force=a.force, log=print)
+    counts = build(c, force=a.force, log=lambda msg: print(msg, flush=True))
     print(f"wrote {sum(counts.values())} tiles to {a.dir / 'basemap' / 'terrain'}")
     return 0
 
