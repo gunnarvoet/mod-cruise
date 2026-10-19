@@ -84,6 +84,8 @@ class Cruise:
     def init(cls, path: Path, config: CruiseConfig, params: Params | None = None) -> "Cruise":
         """Create the directory layout, write config and params, save an empty plan as v1."""
         path = Path(path)
+        if (path / "cruise.toml").exists():
+            raise FileExistsError(f"{path / 'cruise.toml'} exists; refusing to overwrite a cruise")
         params = Params() if params is None else params
         for d in SUBDIRS:
             (path / d).mkdir(parents=True, exist_ok=True)
@@ -145,6 +147,8 @@ class Cruise:
         ------
         StaleVersionError
             If ``plan.meta.version`` is not the current version and ``force`` is false.
+        pydantic.ValidationError
+            If the plan fails validation, for example duplicate item ids.
         """
         cur = self._current_version()
         if plan.meta is not None and cur is not None and plan.meta.version != cur and not force:
@@ -154,7 +158,8 @@ class Cruise:
             )
         n = 1 if cur is None else cur + 1
         meta = PlanMeta(version=n, author=author, saved_at=datetime.now(UTC), message=message)
-        saved = plan.model_copy(update={"meta": meta})
+        # model_copy skips validators; re-validate so a bad plan never reaches disk
+        saved = Plan.model_validate(plan.model_dump() | {"meta": meta.model_dump()})
         self._version_path(n).write_text(saved.to_json())
         (self._plan_dir / "current").write_text(f"v{n:04d}\n")
         return saved

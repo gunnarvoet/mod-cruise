@@ -5,16 +5,32 @@ serialized in UTC. Longitudes are normalized into ``[-180, 180)``.
 """
 
 import tomllib
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from modcruise import geo
 
 Priority = Literal["essential", "optional"]
 ZoneMode = Literal["soft", "hard"]
 DepthSource = Literal["grid", "user"]
+
+
+def _to_utc(d: datetime) -> datetime:
+    return d.astimezone(UTC)
+
+
+UtcDatetime = Annotated[AwareDatetime, AfterValidator(_to_utc)]
+"""A timezone-aware datetime, normalized to UTC on validation."""
 
 
 class Position(BaseModel):
@@ -58,8 +74,8 @@ class WorkBlock(BaseModel):
 class Actual(BaseModel):
     """Actual arrival and departure times recorded at sea."""
 
-    arrived: AwareDatetime | None = None
-    departed: AwareDatetime | None = None
+    arrived: UtcDatetime | None = None
+    departed: UtcDatetime | None = None
 
 
 class _ItemBase(BaseModel):
@@ -77,7 +93,7 @@ class Port(_ItemBase):
 
     kind: Literal["port"] = "port"
     position: Position
-    depart: AwareDatetime | None = None
+    depart: UtcDatetime | None = None
 
 
 class Waypoint(_ItemBase):
@@ -205,13 +221,13 @@ class Anchor(BaseModel):
     """Override of one item's departure, used to restart the remaining plan from now."""
 
     item_id: str
-    depart: AwareDatetime
+    depart: UtcDatetime
 
 
 class PlanMeta(BaseModel):
     version: int
     author: str
-    saved_at: AwareDatetime
+    saved_at: UtcDatetime
     message: str
 
 
@@ -263,7 +279,7 @@ class CruiseConfig(BaseModel):
     ship: str
     cruise_id: str
     utc_offset_hours: float = 0.0
-    allowed_end: AwareDatetime | None = None
+    allowed_end: UtcDatetime | None = None
     mode: Literal["solo", "ship"] = "solo"
 
 

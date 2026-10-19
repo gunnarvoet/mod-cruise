@@ -18,11 +18,9 @@ from modcruise.models import Mooring, Plan, Station
 @dataclass
 class _Grid:
     da: xr.DataArray
-    lon360: bool
+    lon_nodes: np.ndarray
     lat_min: float
     lat_max: float
-    lon_min: float
-    lon_max: float
     half_dlat: float
     half_dlon: float
 
@@ -59,11 +57,9 @@ class Bathymetry:
             self._grids.append(
                 _Grid(
                     da=da,
-                    lon360=bool(lon.max() > 180.0),
+                    lon_nodes=np.asarray(lon, dtype=float),
                     lat_min=float(lat.min()),
                     lat_max=float(lat.max()),
-                    lon_min=float(lon.min()),
-                    lon_max=float(lon.max()),
                     half_dlat=dlat / 2,
                     half_dlon=dlon / 2,
                 )
@@ -76,12 +72,17 @@ class Bathymetry:
         has a missing value there. A value above sea level comes back negative.
         """
         for g in self._grids:
-            q_lon = lon % 360.0 if g.lon360 else ((lon + 180.0) % 360.0) - 180.0
-            if not (g.lat_min - g.half_dlat <= lat <= g.lat_max + g.half_dlat):
+            if not (
+                g.lat_min - g.half_dlat * (1 + 1e-9) <= lat <= g.lat_max + g.half_dlat * (1 + 1e-9)
+            ):
                 continue
-            if not (g.lon_min - g.half_dlon <= q_lon <= g.lon_max + g.half_dlon):
+            # wrapped angular distance to every longitude node, so a grid in
+            # either convention, with gaps or a seam at 0/360, resolves right
+            dlon = np.abs(((g.lon_nodes - lon + 180.0) % 360.0) - 180.0)
+            j = int(dlon.argmin())
+            if dlon[j] > g.half_dlon * (1 + 1e-9):  # query exactly on a pixel edge
                 continue
-            z = float(g.da.sel(lat=lat, lon=q_lon, method="nearest").values)
+            z = float(g.da.isel(lon=j).sel(lat=lat, method="nearest").values)
             if np.isnan(z):
                 continue
             return z if self.positive_down else -z
@@ -97,12 +98,14 @@ def fill_depths(plan: Plan, bathy: Bathymetry) -> Plan:
     """Return a copy of the plan with grid depths filled in.
 
     Stations and moorings with ``depth_source == "grid"`` or no depth get
-    the grid value. Items with ``depth_source == "user"`` keep their depth.
+    the grid value. Items with ``depth_source == "user"`` keep their depth,
+    and so does any item at a position no grid covers.
     """
     items = []
     for it in plan.items:
         if isinstance(it, Station | Mooring) and (it.depth_source == "grid" or it.depth is None):
             d = bathy.depth(it.position.lat, it.position.lon)
-            it = it.model_copy(update={"depth": d, "depth_source": "grid"})
+            if d is not None:
+                it = it.model_copy(update={"depth": d, "depth_source": "grid"})
         items.append(it)
     return plan.model_copy(update={"items": items})

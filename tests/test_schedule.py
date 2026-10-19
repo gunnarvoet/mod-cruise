@@ -125,3 +125,28 @@ def test_drop_preview_removes_item():
         _plan(_port("p0", T0), _station("s01"), _station("s02", lat=2), _port("p1")), "s02"
     )
     assert [r.item_id for r in s.rows] == ["p0", "s01", "p1"]
+
+
+def test_mooring_on_land_warns():
+    mo = m.Mooring(
+        id="m1",
+        name="M1",
+        position=m.Position(lat=1, lon=0),
+        depth=-50,
+        action="deploy",
+        mooring_id="M1",
+    )
+    s = compute_schedule(_plan(_port("p0", T0), mo, _port("p1")))
+    assert "depth below sea level" in s.rows[1].warnings
+
+
+def test_micro_station_on_land_warns():
+    st = m.Station(
+        id="s01",
+        name="S01",
+        position=m.Position(lat=1, lon=0),
+        depth=-50,
+        work=[m.WorkBlock(kind="micro")],
+    )
+    s = compute_schedule(_plan(_port("p0", T0), st, _port("p1")))
+    assert "depth below sea level" in s.rows[1].warnings

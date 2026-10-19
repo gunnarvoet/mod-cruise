@@ -103,3 +103,23 @@ def test_schedule_uses_config_end(tmp_path):
     s = c.schedule()
     assert s.allowed_end == CFG.allowed_end
     assert s.margin_hours > 0
+
+
+def test_save_rejects_duplicate_ids_from_model_copy(tmp_path):
+    from pydantic import ValidationError
+
+    c = Cruise.init(tmp_path / "c", CFG)
+    items = _items()
+    items[2] = items[2].model_copy(update={"id": "s01"})
+    bad = c.plan.model_copy(update={"items": items})
+    with pytest.raises(ValidationError, match="duplicate"):
+        c.save(bad, author="gv", message="dup")
+    assert not (tmp_path / "c" / "plan" / "v0002.json").exists()
+    assert c.plan.meta.version == 1
+
+
+def test_init_existing_cruise_raises(tmp_path):
+    Cruise.init(tmp_path / "c", CFG, m.Params(transit_speed_kn=11.0))
+    with pytest.raises(FileExistsError):
+        Cruise.init(tmp_path / "c", CFG)
+    assert Cruise.open(tmp_path / "c").params.transit_speed_kn == 11.0

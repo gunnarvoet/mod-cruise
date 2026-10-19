@@ -135,6 +135,13 @@ def compute_schedule(
         steam = distance / plan.params.transit_speed_kn
 
         work = _item_work(item, plan, warnings)
+        if (
+            isinstance(item, Station | Mooring)
+            and item.depth is not None
+            and item.depth < 0
+            and "depth below sea level" not in warnings
+        ):
+            warnings.append("depth below sea level")
         planned_arrive = cursor_time + timedelta(hours=steam)
         actual = item.actual
 

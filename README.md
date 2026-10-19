@@ -23,6 +23,7 @@ from modcruise import (
     Bathymetry,
     Cruise,
     CruiseConfig,
+    Plan,
     Port,
     Position,
     Station,
@@ -39,25 +40,24 @@ cfg = CruiseConfig(
 )
 c = Cruise.init(Path("DY999"), cfg)
 
-plan = c.plan.model_copy(
-    update={
-        "items": [
-            Port(
-                id="p0",
-                name="P",
-                position=Position(lat=0, lon=0),
-                depart=datetime(2027, 3, 1, 8, tzinfo=UTC),
-            ),
-            Station(
-                id="s01", name="S01", position=Position(lat=1, lon=0), work=[WorkBlock(kind="ctd")]
-            ),
-            Station(
-                id="s02", name="S02", position=Position(lat=2, lon=0), work=[WorkBlock(kind="ctd")]
-            ),
-            Tow(id="t1", name="T1", start=Position(lat=1, lon=0.5), end=Position(lat=1, lon=1)),
-            Port(id="p1", name="P", position=Position(lat=0, lon=0)),
-        ]
-    }
+plan = Plan(
+    params=c.plan.params,
+    items=[
+        Port(
+            id="p0",
+            name="P",
+            position=Position(lat=0, lon=0),
+            depart=datetime(2027, 3, 1, 8, tzinfo=UTC),
+        ),
+        Station(
+            id="s01", name="S01", position=Position(lat=1, lon=0), work=[WorkBlock(kind="ctd")]
+        ),
+        Station(
+            id="s02", name="S02", position=Position(lat=2, lon=0), work=[WorkBlock(kind="ctd")]
+        ),
+        Tow(id="t1", name="T1", start=Position(lat=1, lon=0.5), end=Position(lat=1, lon=1)),
+        Port(id="p1", name="P", position=Position(lat=0, lon=0)),
+    ],
 )
 
 bathy = Bathymetry([Path.home() / "Data/bathymetry/smith_sandwell/SRTM15_V2.6.nc"])

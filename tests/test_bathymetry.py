@@ -68,3 +68,23 @@ def test_srtm15_mid_atlantic_depth():
     # SRTM15_V2.6 nearest node at 36N 28W is z = -3317 m (checked 2026-10-19)
     d = Bathymetry([SRTM]).depth(36.0, -28.0)
     assert d is not None and 2500 < d < 4000
+
+
+def test_360_grid_gap_returns_none(grid_file_360):
+    # nodes at 0..5 and 355..359 only; lon 100 is 95 degrees from the nearest node
+    assert Bathymetry([grid_file_360]).depth(2.0, 100.0) is None
+
+
+def test_360_grid_seam_nearest_node(grid_file_360):
+    # lon -0.3 is 0.3 degrees from node 0, inside the half-step tolerance
+    assert Bathymetry([grid_file_360]).depth(2.0, -0.3) == pytest.approx(1200.0)
+
+
+def test_fill_depths_keeps_existing_when_uncovered(grid_file):
+    plan = m.Plan(
+        items=[
+            m.Station(id="a", name="A", position=m.Position(lat=20, lon=1), depth=3000, work=[]),
+        ]
+    )
+    out = fill_depths(plan, Bathymetry([grid_file]))
+    assert out.item("a").depth == 3000

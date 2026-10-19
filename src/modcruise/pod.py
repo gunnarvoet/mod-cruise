@@ -6,7 +6,7 @@ steams to it. Tows give a start and an end row.
 """
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from modcruise import geo
 from modcruise.models import Mooring, Plan, Position, Station, Tow, WeatherBlock
@@ -78,7 +78,7 @@ def plan_of_day(
         Local clock offset from UTC.
     """
     tz = timedelta(hours=utc_offset_hours)
-    start = datetime(day.year, day.month, day.day, tzinfo=schedule.end.tzinfo) - tz
+    start = datetime(day.year, day.month, day.day, tzinfo=UTC) - tz
     end = start + timedelta(hours=24 + lookahead_hours)
 
     rows: list[PodRow] = []

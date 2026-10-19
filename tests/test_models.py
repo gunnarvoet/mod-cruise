@@ -96,3 +96,18 @@ def test_load_config(tmp_path: Path):
 def test_hazard_needs_at_least_one_point():
     with pytest.raises(ValidationError):
         m.Hazard(id="h", name="cable", points=[])
+
+
+def test_offset_datetime_normalized_to_utc():
+    from datetime import timedelta, timezone
+
+    plus1 = timezone(timedelta(hours=1))
+    p = m.Port(
+        id="p",
+        name="P",
+        position=m.Position(lat=0, lon=0),
+        depart=datetime(2027, 3, 1, 20, tzinfo=plus1),
+    )
+    assert p.depart.tzinfo == UTC
+    assert p.depart.hour == 19
+    assert '"2027-03-01T19:00:00Z"' in m.Plan(items=[p]).to_json()

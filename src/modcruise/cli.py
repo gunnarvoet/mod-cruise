@@ -3,7 +3,7 @@
 import argparse
 import json
 import sys
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from modcruise import export
@@ -46,7 +46,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _fmt_time(t: datetime) -> str:
-    return t.strftime("%Y-%m-%d %H:%M")
+    return t.astimezone(UTC).strftime("%Y-%m-%d %H:%M")
 
 
 def _cmd_init(a: argparse.Namespace) -> int:
@@ -140,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
     a = _parser().parse_args(argv)
     try:
         return _COMMANDS[a.command](a)
-    except (ScheduleError, StaleVersionError, FileNotFoundError) as e:
+    except (ScheduleError, StaleVersionError, FileNotFoundError, FileExistsError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 

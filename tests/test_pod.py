@@ -66,3 +66,13 @@ def test_tow_gives_start_and_end_rows():
     labels = [r.label for r in rows]
     assert "T1 start" in labels and "T1 end" in labels
     assert rows[labels.index("T1 start")].work == "tow at 4.0 kn, 60 nm"
+
+
+def test_window_independent_of_stored_offset():
+    from datetime import timedelta, timezone
+
+    plus1 = timezone(timedelta(hours=1))
+    # same instant as the default fixture's 22:00Z, stored with a +01:00 offset
+    plan = _plan(depart=datetime(2027, 3, 1, 23, tzinfo=plus1))
+    rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 12.0, "dm", -1.0)
+    assert [r.label for r in rows] == ["→", "S01", "→", "P"]
