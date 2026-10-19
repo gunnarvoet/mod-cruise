@@ -150,3 +150,30 @@ def test_basemap_box_validation():
     with pytest.raises(ValidationError):
         m.BasemapConfig(box=[-16.0, -17.6, 32.0, 33.4])
     assert m.BasemapConfig().thick_contours_m == [1000, 2000, 3000, 4000]
+
+
+def test_feed_config_replay_needs_path():
+    with pytest.raises(ValidationError):
+        m.FeedConfig(kind="replay")
+    f = m.FeedConfig(kind="replay", path="track/x.csv", speed=60)
+    assert f.stale_after_s == 60 and f.log_interval_s == 10 and f.loop is False
+
+
+def test_feed_config_unused_keys():
+    f = m.FeedConfig(kind="udp", port=5000, speed=2.0)
+    assert f.unused_keys({"port", "speed", "sentences"}) == ["speed"]
+
+
+def test_cruise_config_feed_and_projection_from_toml(tmp_path):
+    (tmp_path / "cruise.toml").write_text(
+        'name = "n"\nship = "s"\ncruise_id = "c"\nmode = "ship"\n'
+        '[feed]\nkind = "udp"\nport = 10110\n[projection]\non_station_radius_nm = 0.3\n'
+    )
+    cfg = m.load_config(tmp_path / "cruise.toml")
+    assert cfg.feed.kind == "udp" and cfg.projection.on_station_radius_nm == 0.3
+    assert cfg.projection.sog_floor_kn == 2.0 and cfg.feed.sentences[0] == "GGA"
+    assert cfg.feed_keys == {"kind", "port"}
+
+
+def test_cruise_config_without_feed():
+    assert m.CruiseConfig(name="n", ship="s", cruise_id="c").feed is None

@@ -348,6 +348,70 @@ class BasemapConfig(BaseModel):
         return v
 
 
+FeedKind = Literal["replay", "underway", "udp"]
+
+# Keys of the ``[feed]`` table that belong to one adapter kind only.
+FEED_KEYS: dict[str, frozenset[str]] = {
+    "replay": frozenset({"path", "speed", "start", "loop"}),
+    "underway": frozenset(
+        {"ship", "cruise_id", "local_dir", "mount_root", "source", "interval_s", "underway_src"}
+    ),
+    "udp": frozenset({"host", "port", "sentences"}),
+}
+
+
+class FeedConfig(BaseModel):
+    """The ``[feed]`` section: which position adapter runs and how.
+
+    Keys of the other kinds are accepted and ignored; `unused_keys` names them so
+    the serve command can warn.
+    """
+
+    kind: FeedKind
+    log_interval_s: float = 10.0
+    stale_after_s: float = 60.0
+    # replay
+    path: Path | None = None
+    speed: float = 1.0
+    start: UtcDatetime | None = None
+    loop: bool = False
+    # underway
+    ship: str | None = None
+    cruise_id: str | None = None
+    local_dir: Path | None = None
+    mount_root: Path = Path("/Volumes")
+    source: str = "gps"
+    interval_s: float = 30.0
+    underway_src: Path | None = None
+    # udp
+    host: str = "0.0.0.0"
+    port: int = 10110
+    sentences: list[str] = Field(default_factory=lambda: ["GGA", "RMC", "VTG", "HDT", "DPT"])
+
+    @model_validator(mode="after")
+    def _required_for_kind(self) -> "FeedConfig":
+        if self.kind == "replay" and self.path is None:
+            raise ValueError("a replay feed needs path")
+        if self.kind == "underway" and None in (self.ship, self.cruise_id, self.local_dir):
+            raise ValueError("an underway feed needs ship, cruise_id, and local_dir")
+        return self
+
+    def unused_keys(self, given: set[str]) -> list[str]:
+        """Names in ``given`` that belong to another adapter kind, sorted."""
+        others = set().union(*(v for k, v in FEED_KEYS.items() if k != self.kind))
+        return sorted(given & others - FEED_KEYS[self.kind])
+
+
+class ProjectionConfig(BaseModel):
+    """The ``[projection]`` section: on-station detection and the ETA speed rule."""
+
+    on_station_radius_nm: float = 0.5
+    on_station_max_sog_kn: float = 1.0
+    on_station_dwell_min: float = 5.0
+    sog_floor_kn: float = 2.0
+    interval_s: float = 60.0
+
+
 class CruiseConfig(BaseModel):
     """Contents of ``cruise.toml``."""
 
@@ -359,6 +423,10 @@ class CruiseConfig(BaseModel):
     mode: Literal["solo", "ship"] = "solo"
     bathymetry: list[GridSpec] = Field(default_factory=list)
     basemap: BasemapConfig = Field(default_factory=BasemapConfig)
+    feed: FeedConfig | None = None
+    projection: ProjectionConfig = Field(default_factory=ProjectionConfig)
+    #: Raw key names of the ``[feed]`` table as read from disk, for `FeedConfig.unused_keys`.
+    feed_keys: set[str] = Field(default_factory=set, exclude=True)
 
     @model_validator(mode="after")
     def _one_global(self) -> "CruiseConfig":
@@ -378,6 +446,10 @@ def load_params(path: Path) -> Params:
 
 
 def load_config(path: Path) -> CruiseConfig:
-    """Read ``cruise.toml``."""
+    """Read ``cruise.toml``, keeping the raw ``[feed]`` key names in ``feed_keys``."""
     with open(path, "rb") as f:
-        return CruiseConfig.model_validate(tomllib.load(f))
+        data = tomllib.load(f)
+    feed = data.get("feed")
+    if isinstance(feed, dict):
+        data["feed_keys"] = set(feed)
+    return CruiseConfig.model_validate(data)
