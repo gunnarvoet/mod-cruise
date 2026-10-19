@@ -249,10 +249,10 @@ table.fields td.group {
 
 .tool,
 .mini {
-  border: 1px solid #666;
+  border: 1px solid var(--input-border);
   border-radius: 3px;
   background: transparent;
-  color: #bbb;
+  color: var(--fg);
   font-size: 11px;
   padding: 2px 7px;
   cursor: pointer;
@@ -398,7 +398,36 @@ table.fields td.group {
 }
 
 .budget .seg {
+  position: absolute;
+  top: 0;
   height: 100%;
+  opacity: 0.9;
+}
+
+.budget .daylight {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+html[data-theme="light"] .budget .daylight {
+  background: rgba(255, 220, 80, 0.35);
+}
+
+.budget .day-label {
+  white-space: nowrap;
+}
+
+.budget-summary {
+  margin: 4px 0 8px;
+}
+
+.swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  vertical-align: middle;
 }
 
 .budget .day {

@@ -254,6 +254,7 @@ export function setupTools(editor) {
   // ----- depth profile strip -------------------------------------------------
 
   async function showProfile() {
+    editor.ui.budgetOpen = false;
     const sel = [...state.selection].map((id) => state.plan.items.find((i) => i.id === id)).filter(Boolean);
     let a;
     let b;

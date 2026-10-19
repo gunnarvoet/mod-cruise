@@ -8,6 +8,8 @@ import { renderSchedule } from "./schedule.js";
 import { renderDiff, renderItemPanel, renderParams, renderVersions } from "./panels.js";
 import { destination } from "./geo.js";
 import { itemPositions, newItem } from "./items.js";
+import { renderBudget } from "./budget.js";
+import { openImportDialog } from "./importer.js";
 
 // Script errors land in the readout, so a broken page says why instead of staying dark.
 window.__errors = [];
@@ -58,6 +60,7 @@ function renderAll() {
   renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers);
   renderDiff($("diff-panel"), state.plan, ui.comparePlan, ui.compare);
   renderParams($("params-panel"), state, ui);
+  if (ui.budgetOpen) renderBudget($("strip"), ui.result, { utc_offset_hours: cruise.config.utc_offset_hours, params: state.plan.params }, () => scheduleHandlers.toggleBudget());
   renderVersions($("versions-panel"), cruise, ui, versionHandlers);
   renderActions();
   handle.setPlan(state.plan, ui.result, state.selection);
@@ -90,6 +93,7 @@ function renderActions() {
   btn("save", () => save(), "write a new version").disabled = Boolean(ui.viewing);
   if (ui.viewing) btn("back to current", () => loadCurrent());
   btn("snapshot", () => window.editor.snapshot?.(), "download the map view as PNG");
+  btn(document.documentElement.dataset.theme === "light" ? "dark" : "light", toggleTheme, "switch the page colors");
   c.append(tools);
   const exp = document.createElement("div");
   exp.className = "tools";
@@ -101,6 +105,21 @@ function renderActions() {
     a.href = api.exportUrl(fmt, ui.coords ?? "dm");
     exp.append(a);
   }
+  const coords = document.createElement("select");
+  coords.id = "export-coords";
+  for (const f of ["dm", "decimal"]) {
+    const o = document.createElement("option");
+    o.value = f;
+    o.textContent = f;
+    coords.append(o);
+  }
+  coords.value = ui.coords ?? "dm";
+  coords.title = "coordinate format in the CSV export";
+  coords.addEventListener("change", () => {
+    ui.coords = coords.value;
+    renderActions();
+  });
+  exp.append(coords);
   const print = document.createElement("a");
   print.className = "tool";
   print.textContent = "plan of the day";
@@ -108,6 +127,19 @@ function renderActions() {
   print.target = "_blank";
   exp.append(print);
   c.append(exp);
+}
+
+// Light and dark theme on <html data-theme>, remembered in the browser. The
+// map's colors come from the colormap and stay the same.
+function toggleTheme() {
+  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = next;
+  try {
+    localStorage.setItem("modcruise:theme", next);
+  } catch (e) {
+    // private window or blocked storage: the theme lasts for this page only
+  }
+  renderActions();
 }
 
 // ----- compute after every change --------------------------------------
@@ -167,9 +199,12 @@ const scheduleHandlers = {
   },
   toggleBudget() {
     ui.budgetOpen = !ui.budgetOpen;
+    if (!ui.budgetOpen) $("strip").replaceChildren();
+    renderAll();
     document.dispatchEvent(new CustomEvent("modcruise:budget", { detail: ui.budgetOpen }));
   },
   openImport() {
+    openImportDialog({ state, api, banner });
     document.dispatchEvent(new CustomEvent("modcruise:import"));
   },
 };
