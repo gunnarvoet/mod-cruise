@@ -41,15 +41,17 @@ def _depth(plan: Plan, item_id: str) -> float | None:
     return it.depth if isinstance(it, Station | Mooring) else None
 
 
-def to_csv(schedule: Schedule, path: Path, coord_format: geo.CoordFormat = "decimal") -> None:
+def to_csv(
+    schedule: Schedule,
+    path: Path,
+    coord_format: geo.CoordFormat = "decimal",
+    plan: Plan | None = None,
+) -> None:
     """Write one row per scheduled item.
 
-    The caller passes the schedule only; depths come from the item names
-    recorded in the rows when the schedule was built from a plan. For the
-    depth column this function looks up ``depth_m`` through ``plan`` when
-    the row's item is a station or mooring, else leaves it empty.
+    The ``depth_m`` column is filled from ``plan`` for stations and moorings
+    when a plan is given, else left empty.
     """
-    plan = getattr(schedule, "plan", None)
     with open(path, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=CSV_COLUMNS)
         w.writeheader()

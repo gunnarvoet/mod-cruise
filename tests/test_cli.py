@@ -1,0 +1,77 @@
+import json
+from datetime import UTC, datetime
+
+from modcruise import models as m
+from modcruise.cli import main
+from modcruise.cruise import Cruise
+
+
+def _seed(path):
+    c = Cruise.init(
+        path,
+        m.CruiseConfig(
+            name="T", ship="S", cruise_id="X", allowed_end=datetime(2027, 3, 14, 18, tzinfo=UTC)
+        ),
+    )
+    c.save(
+        c.plan.model_copy(
+            update={
+                "items": [
+                    m.Port(
+                        id="p0",
+                        name="P",
+                        position=m.Position(lat=0, lon=0),
+                        depart=datetime(2027, 3, 1, 8, tzinfo=UTC),
+                    ),
+                    m.Station(
+                        id="s01",
+                        name="S01",
+                        position=m.Position(lat=1, lon=0),
+                        depth=1010,
+                        work=[m.WorkBlock(kind="ctd")],
+                    ),
+                    m.Port(id="p1", name="P", position=m.Position(lat=0, lon=0)),
+                ]
+            }
+        ),
+        author="gv",
+        message="seed",
+    )
+    return c
+
+
+def test_init_creates_cruise(tmp_path):
+    rc = main(["init", str(tmp_path / "c"), "--name", "T", "--ship", "S", "--cruise-id", "X"])
+    assert rc == 0
+    assert (tmp_path / "c" / "cruise.toml").exists()
+
+
+def test_schedule_prints_rows(tmp_path, capsys):
+    _seed(tmp_path / "c")
+    assert main(["schedule", str(tmp_path / "c")]) == 0
+    out = capsys.readouterr().out
+    assert "S01" in out and "margin_hours" in out
+
+
+def test_export_geojson(tmp_path):
+    _seed(tmp_path / "c")
+    out = tmp_path / "plan.geojson"
+    assert main(["export", str(tmp_path / "c"), "--format", "geojson", "--out", str(out)]) == 0
+    assert json.loads(out.read_text())["type"] == "FeatureCollection"
+
+
+def test_pod_prints_table(tmp_path, capsys):
+    _seed(tmp_path / "c")
+    assert main(["pod", str(tmp_path / "c"), "--day", "2027-03-01", "--coords", "dm"]) == 0
+    assert "01° 00.00' N" in capsys.readouterr().out
+
+
+def test_versions_lists_two(tmp_path, capsys):
+    _seed(tmp_path / "c")
+    assert main(["versions", str(tmp_path / "c")]) == 0
+    assert len(capsys.readouterr().out.strip().splitlines()) == 2
+
+
+def test_missing_dir_returns_one(tmp_path, capsys):
+    assert main(["schedule", str(tmp_path / "nope")]) == 1
+    assert "cruise.toml" in capsys.readouterr().err
