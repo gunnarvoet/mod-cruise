@@ -20,6 +20,15 @@ def grid_file(tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
+def grid_file_named(tmp_path_factory):
+    """The same field with coordinates ``latitude``/``longitude`` and variable ``elevation``."""
+    p = tmp_path_factory.mktemp("bathynamed") / "named.nc"
+    ds = _field(np.arange(-5, 6, 1.0), nan_lon=-5.0)
+    ds.rename({"lat": "latitude", "lon": "longitude", "z": "elevation"}).to_netcdf(p)
+    return p
+
+
+@pytest.fixture(scope="session")
 def grid_file_360(tmp_path_factory):
     p = tmp_path_factory.mktemp("bathy360") / "grid360.nc"
     lon = np.concatenate([np.arange(0, 6, 1.0), np.arange(355, 360, 1.0)])

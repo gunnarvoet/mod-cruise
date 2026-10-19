@@ -12,6 +12,7 @@ dependencies = [
     "numpy",
     "xarray",
     "netCDF4",
+    "contourpy>=1.4.0",
 ]
 
 [dependency-groups]

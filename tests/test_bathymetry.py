@@ -96,3 +96,51 @@ def test_depths_vectorized_with_nan_outside(grid_file):
     out = Bathymetry([grid_file]).depths([2.0, 20.0], [1.0, 1.0])
     assert out[0] == pytest.approx(1200.0)
     assert np.isnan(out[1])
+
+
+def test_lookup_names_the_grid(grid_file, grid_file_named, tmp_path):
+    b = Bathymetry.from_specs(
+        [
+            m.GridSpec(name="named", path=grid_file_named, var="elevation"),
+            m.GridSpec(name="plain", path=grid_file, global_=True),
+        ],
+        root=tmp_path,
+    )
+    assert b.lookup(1.0, 1.0) == (pytest.approx(1100.0), "named")
+    assert b.names == ["named", "plain"]
+
+
+def test_from_specs_resolves_relative_path_and_detects_names(grid_file_named):
+    b = Bathymetry.from_specs(
+        [m.GridSpec(name="n", path=Path(grid_file_named.name), var="elevation")],
+        root=grid_file_named.parent,
+    )
+    assert b.depth(1.0, 1.0) == pytest.approx(1100.0)
+
+
+def test_fill_depths_records_grid(grid_file):
+    b = Bathymetry([grid_file])
+    plan = m.Plan(items=[m.Station(id="s", name="S", position=m.Position(lat=1, lon=1))])
+    assert fill_depths(plan, b).items[0].depth_grid == "grid"
+
+
+def test_profile_samples_along_great_circle(grid_file):
+    b = Bathymetry([grid_file])
+    rows = b.profile(0.0, 0.0, 2.0, 0.0, 3)
+    assert [r[0] for r in rows] == pytest.approx([0.0, 1.0, 2.0], abs=1e-6)
+    assert rows[1][2] == pytest.approx(1100.0)
+    assert rows[1][3] == "grid"
+
+
+def test_isobath_lines_at_expected_latitude(grid_file):
+    lines = Bathymetry([grid_file]).isobath(1250.0, -1.0, 1.0, 1.0, 3.0)
+    assert lines
+    assert lines[0][:, 1] == pytest.approx(2.5, abs=1e-6)
+
+
+def test_snap_finds_isobath(grid_file):
+    b = Bathymetry([grid_file])
+    lat, lon = b.snap(2.0, 0.0, 1250.0, 60.0)
+    assert lat == pytest.approx(2.5, abs=0.05)
+    assert lon == pytest.approx(0.0, abs=0.05)
+    assert b.snap(2.0, 0.0, 9000.0, 60.0) is None

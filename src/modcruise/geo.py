@@ -13,6 +13,7 @@ KM_PER_NM = 1.852
 NM_PER_DEG = 60.0
 
 CoordFormat = Literal["dm", "decimal"]
+Point = tuple[float, float]
 
 
 def normalize_lon(lon: float) -> float:
@@ -74,6 +75,54 @@ def bearing_deg(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     x = math.sin(dlam) * math.cos(phi2)
     y = math.cos(phi1) * math.sin(phi2) - math.sin(phi1) * math.cos(phi2) * math.cos(dlam)
     return math.degrees(math.atan2(x, y)) % 360.0
+
+
+def destination(lat: float, lon: float, bearing_deg: float, distance_nm: float) -> Point:
+    """Point reached from ``(lat, lon)`` along an initial bearing for a distance.
+
+    Spherical Earth of radius 6371.0 km.
+
+    Returns
+    -------
+    tuple of float
+        ``(lat, lon)`` in degrees, longitude in ``[-180, 180)``.
+    """
+    delta = distance_nm * KM_PER_NM / EARTH_RADIUS_KM
+    phi1 = math.radians(lat)
+    lam1 = math.radians(lon)
+    theta = math.radians(bearing_deg)
+    phi2 = math.asin(
+        math.sin(phi1) * math.cos(delta) + math.cos(phi1) * math.sin(delta) * math.cos(theta)
+    )
+    lam2 = lam1 + math.atan2(
+        math.sin(theta) * math.sin(delta) * math.cos(phi1),
+        math.cos(delta) - math.sin(phi1) * math.sin(phi2),
+    )
+    return math.degrees(phi2), normalize_lon(math.degrees(lam2))
+
+
+def intermediate(lat1: float, lon1: float, lat2: float, lon2: float, fraction: float) -> Point:
+    """Point a fraction of the way along the great circle from the first point to the second.
+
+    Returns
+    -------
+    tuple of float
+        ``(lat, lon)`` in degrees. Coincident end points return the first point.
+    """
+    phi1, lam1 = math.radians(lat1), math.radians(lon1)
+    phi2, lam2 = math.radians(lat2), math.radians(lon2)
+    a = math.sin((phi2 - phi1) / 2) ** 2
+    a += math.cos(phi1) * math.cos(phi2) * math.sin((lam2 - lam1) / 2) ** 2
+    delta = 2 * math.asin(math.sqrt(a))
+    if delta == 0.0:
+        return lat1, lon1
+    wa = math.sin((1 - fraction) * delta) / math.sin(delta)
+    wb = math.sin(fraction * delta) / math.sin(delta)
+    x = wa * math.cos(phi1) * math.cos(lam1) + wb * math.cos(phi2) * math.cos(lam2)
+    y = wa * math.cos(phi1) * math.sin(lam1) + wb * math.cos(phi2) * math.sin(lam2)
+    z = wa * math.sin(phi1) + wb * math.sin(phi2)
+    lat = math.degrees(math.atan2(z, math.hypot(x, y)))
+    return lat, normalize_lon(math.degrees(math.atan2(y, x)))
 
 
 def _format_dm(value: float, pos: str, neg: str, deg_width: int) -> str:
@@ -148,9 +197,6 @@ def parse_coord(text: str) -> float:
     if m.group(3) is not None:
         sign = sign * _HEMI[m.group(3)]
     return sign * value
-
-
-Point = tuple[float, float]
 
 
 def _flat(points: list[Point], lat0: float, lon0: float) -> list[tuple[float, float]]:

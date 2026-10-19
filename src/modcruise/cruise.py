@@ -102,6 +102,23 @@ class Cruise:
         #: snapshot in ``Plan.params``, and the schedule uses that snapshot, so editing
         #: ``params.toml`` after init changes nothing until a plan is saved with new params.
         self.params = params
+        self._bathy: Bathymetry | None = None
+
+    @property
+    def bathymetry(self) -> Bathymetry:
+        """The grids of ``cruise.toml``, opened on first use.
+
+        Raises
+        ------
+        FileNotFoundError
+            Naming the first grid file that is missing.
+        """
+        if self._bathy is None:
+            for p in self.config.grid_paths(self.path):
+                if not p.exists():
+                    raise FileNotFoundError(f"bathymetry grid not found: {p}")
+            self._bathy = Bathymetry.from_specs(self.config.bathymetry, self.path)
+        return self._bathy
 
     @classmethod
     def init(cls, path: Path, config: CruiseConfig, params: Params | None = None) -> "Cruise":

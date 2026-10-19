@@ -23,6 +23,18 @@ def test_bearing_due_east_at_equator():
     assert geo.bearing_deg(0, 0, 0, 1) == pytest.approx(90.0, abs=1e-6)
 
 
+def test_destination_east_one_degree():
+    lat, lon = geo.destination(0.0, 0.0, 90.0, 60.04)
+    assert lat == pytest.approx(0.0, abs=1e-6)
+    assert lon == pytest.approx(1.0, abs=1e-3)
+
+
+def test_intermediate_midpoint():
+    lat, lon = geo.intermediate(0.0, 0.0, 2.0, 0.0, 0.5)
+    assert lat == pytest.approx(1.0, abs=1e-9)
+    assert lon == pytest.approx(0.0, abs=1e-9)
+
+
 def test_normalize_lon_wraps_190_to_minus_170():
     assert geo.normalize_lon(190.0) == pytest.approx(-170.0)
 

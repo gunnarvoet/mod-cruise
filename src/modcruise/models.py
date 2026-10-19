@@ -111,6 +111,7 @@ class Station(_ItemBase):
     position: Position
     depth: float | None = None
     depth_source: DepthSource = "grid"
+    depth_grid: str | None = None
     work: list[WorkBlock] = Field(default_factory=list)
 
 
@@ -121,6 +122,7 @@ class Mooring(_ItemBase):
     position: Position
     depth: float | None = None
     depth_source: DepthSource = "grid"
+    depth_grid: str | None = None
     action: Literal["deploy", "recover"]
     mooring_id: str
     watch_radius_nm: float | None = None
