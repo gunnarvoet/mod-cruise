@@ -1,0 +1,133 @@
+:root {
+  --bg: #111;
+  --panel: #181818;
+  --fg: #ddd;
+  --muted: #888;
+  --line: #2a2a2a;
+  --accent: #ffd166;
+  --warn: #ff6b6b;
+  --ok: #7bd88f;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+html[data-theme="light"] {
+  --bg: #f4f4f2;
+  --panel: #ffffff;
+  --fg: #1a1a1a;
+  --muted: #666;
+  --line: #ddd;
+  --accent: #b8860b;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--sans);
+  font-size: 13px;
+}
+
+#app {
+  display: grid;
+  grid-template-columns: 320px 1fr 260px;
+  grid-template-rows: 1fr auto;
+  height: 100%;
+}
+
+#schedule,
+#panels {
+  background: var(--panel);
+  overflow: auto;
+  padding: 10px 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+  border-right: 1px solid var(--line);
+}
+
+#panels {
+  border-right: 0;
+  border-left: 1px solid var(--line);
+}
+
+#map {
+  position: relative;
+  min-height: 300px;
+}
+
+#strip {
+  grid-column: 1 / -1;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  max-height: 220px;
+  overflow: auto;
+}
+
+#strip:empty {
+  display: none;
+}
+
+h4 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.readout {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #eee;
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.layers {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #ddd;
+  font-size: 11px;
+  padding: 6px 8px;
+  border-radius: 3px;
+  display: grid;
+  gap: 3px;
+}
+
+.layers input[type="number"] {
+  width: 56px;
+}
+
+.toolbar {
+  position: absolute;
+  left: 50px;
+  top: 8px;
+  display: flex;
+  gap: 4px;
+}
+
+.toolbar button,
+.tool {
+  border: 1px solid #666;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #ccc;
+  font-size: 11px;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+
+.toolbar button.on,
+.tool.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}

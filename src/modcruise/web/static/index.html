@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>modcruise editor</title>
+    <link rel="stylesheet" href="/static/vendor/maplibre-gl.css" />
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="schedule"><h4>Schedule</h4></div>
+      <div id="map">
+        <div class="layers" id="layers">
+          <label><input type="checkbox" data-layer="relief" checked /> relief</label>
+          <label><input type="checkbox" data-layer="hillshade" checked /> hillshade</label>
+          <label><input type="checkbox" data-layer="contours" checked /> contours</label>
+          <label>interval <input type="number" id="contour-interval" step="50" /> m</label>
+        </div>
+        <div class="readout" id="readout">–</div>
+      </div>
+      <div id="panels"><h4>Item</h4></div>
+      <div id="strip"></div>
+    </div>
+    <script type="module" src="/static/app.js"></script>
+  </body>
+</html>

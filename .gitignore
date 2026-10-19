@@ -7,3 +7,5 @@ plans/
 .superpowers/
 *.ipynb_checkpoints
 .claude/worktrees/
+dist/
+node_modules/

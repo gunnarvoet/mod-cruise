@@ -1,0 +1,7 @@
+maplibre-gl 6.15.0  (npm, BSD-3-Clause; files maplibre-gl.mjs, maplibre-gl-worker.mjs,
+                     maplibre-gl.css; LICENSE-maplibre-gl.txt)
+maplibre-contour 0.1.1  (npm dist/index.mjs as maplibre-contour.mjs, BSD-3-Clause;
+                     LICENSE-maplibre-contour.txt)
+fonts/Open Sans Regular  glyph ranges 0-255 and 256-511 from
+                     https://fonts.openmaptiles.org/Open%20Sans%20Regular/ on 2026-10-19;
+                     Open Sans is licensed under the Apache License 2.0

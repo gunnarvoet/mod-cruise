@@ -1,0 +1,6 @@
+{
+  "name": "modcruise-web",
+  "private": true,
+  "type": "module",
+  "description": "ES module flag for the browser files under src/modcruise/web/static and their node tests"
+}
