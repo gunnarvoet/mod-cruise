@@ -1,13 +1,15 @@
 """Live state of the server: the latest fix, the position log, the cursor, the projection.
 
 One `LiveState` per application. It consumes the feed, appends to ``track/``,
-drives the detection `Cursor`, recomputes the projection, and fans out events
-to subscribers. Tests drive it with a fake feed and a `FakeClock`.
+drives the detection `Cursor`, recomputes the projection, watches the plan
+version on disk, and fans out events to subscribers. Everything here runs on
+the event loop; the writing routes are ``async`` for the same reason. Tests
+drive it with a fake feed factory and a `FakeClock`.
 """
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
@@ -15,10 +17,14 @@ from typing import Protocol
 from modcruise.cruise import Cruise
 from modcruise.feed import PositionRecord, iso_z
 from modcruise.live import Cursor, project
-from modcruise.models import FeedConfig, Plan, ProjectionConfig
+from modcruise.models import FeedConfig, Plan, Port, ProjectionConfig
 from modcruise.track import append_record, read_all
+from modcruise.web.events import watch_current
 
 log = logging.getLogger("modcruise.live")
+
+REBUILD_FALLBACK_HOURS = 48
+"""How far back the cursor rebuild reads the log when the plan gives no later anchor."""
 
 
 class Clock(Protocol):
@@ -70,8 +76,19 @@ def feed_label(cfg: FeedConfig | None) -> str | None:
     return f"underway {cfg.ship} {cfg.source}"
 
 
+FeedFactory = Callable[[], AsyncIterator[PositionRecord]]
+
+
 class LiveState:
-    """Latest position, log, cursor, projection, and event fan-out for one cruise."""
+    """Latest position, log, cursor, projection, and event fan-out for one cruise.
+
+    Parameters
+    ----------
+    feed_factory : callable, optional
+        Builds the feed iterator. Called again after a failure, so a wrong port or an
+        unmounted share at start is retried every ``retry_s`` seconds instead of ending
+        the feed for the life of the server.
+    """
 
     def __init__(
         self,
@@ -79,13 +96,16 @@ class LiveState:
         config: ProjectionConfig,
         feed_config: FeedConfig | None,
         clock: Clock,
-        feed: AsyncIterator[PositionRecord] | None,
+        feed_factory: FeedFactory | None,
+        retry_s: float = 30.0,
     ) -> None:
         self.cruise = cruise
         self.config = config
         self.feed_config = feed_config
         self.clock = clock
-        self.feed = feed
+        self.feed_factory = feed_factory
+        self.retry_s = retry_s
+        self.feed_error: str | None = None
         self.record: PositionRecord | None = None
         self.received_at: datetime | None = None
         self.cursor = Cursor(config)
@@ -135,14 +155,18 @@ class LiveState:
             "age_s": self.age_s(),
             "stale": self.stale(),
             "now": iso_z(self.clock.now()),
+            "feed_error": self.feed_error,
         }
 
     def snapshot(self) -> dict:
         """The ``/api/live`` body."""
         kind = None if self.feed_config is None else self.feed_config.kind
+        feed = None
+        if kind is not None:
+            feed = {"kind": kind, "label": feed_label(self.feed_config), "error": self.feed_error}
         return {
             **self.position_payload(),
-            "feed": None if kind is None else {"kind": kind, "label": feed_label(self.feed_config)},
+            "feed": feed,
             "projection": self.projection,
             "current_version": self.plan_version,
         }
@@ -153,6 +177,7 @@ class LiveState:
             return
         first = self.record is None  # the startup projection ran without a fix
         self.record, self.received_at = rec, received_at
+        self.feed_error = None
         if isinstance(self.clock, ReplayClock):
             self.clock.set(rec.time, received_at)
         interval = 10.0 if self.feed_config is None else self.feed_config.log_interval_s
@@ -187,37 +212,86 @@ class LiveState:
             },
         )
 
+    def rebuild_since(self, plan: Plan) -> datetime:
+        """Where the cursor rebuild starts reading the log.
+
+        The latest editor-set actual time in the plan, else the first port's departure,
+        else `REBUILD_FALLBACK_HOURS` back. Never only the current UTC day: a save after
+        midnight would otherwise infer every arrival at 00:00.
+        """
+        times = [t for it in plan.items for t in (it.actual.arrived, it.actual.departed) if t]
+        if times:
+            return max(times)
+        first = plan.items[0] if plan.items else None
+        if isinstance(first, Port) and first.depart is not None:
+            return first.depart
+        return self.clock.now() - timedelta(hours=REBUILD_FALLBACK_HOURS)
+
     def on_plan_changed(self) -> None:
-        """Reload the plan, rebuild the cursor from today's log, recompute."""
+        """Reload the plan, rebuild the cursor from the log, recompute."""
         try:
             self.plan = self.cruise.plan
         except FileNotFoundError:
             self.plan = None
         self.plan_version = self.cruise._current_version()
         if self.plan is not None:
-            day_start = self.clock.now().replace(hour=0, minute=0, second=0, microsecond=0)
-            self.cursor.rebuild(self.plan, read_all(self.track_dir, since=day_start))
+            try:
+                records = read_all(self.track_dir, since=self.rebuild_since(self.plan))
+            except Exception:
+                log.exception("position log unreadable; cursor rebuilt from the plan alone")
+                records = []
+            self.cursor.rebuild(self.plan, records)
         self.recompute()
 
     # tasks ----------------------------------------------------------------
 
     async def _consume(self) -> None:
-        assert self.feed is not None
-        async for rec in self.feed:
+        """Run the feed, and after a failure report it and start it again."""
+        assert self.feed_factory is not None
+        while True:
             try:
-                self.on_record(rec, datetime.now(UTC))
-            except Exception:  # one bad record must not stop the feed
-                log.exception("record %s not applied", rec)
+                feed = self.feed_factory()
+                async for rec in feed:
+                    try:
+                        self.on_record(rec, datetime.now(UTC))
+                    except Exception:  # one bad record must not stop the feed
+                        log.exception("record %s not applied", rec)
+                message = "feed ended"
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                message = f"{type(e).__name__}: {e}"
+                log.exception("position feed failed; retrying in %g s", self.retry_s)
+            self.feed_error = message
+            print(f"warning: position feed: {message}; retrying in {self.retry_s:g} s", flush=True)
+            self._publish("position", self.position_payload())
+            await asyncio.sleep(self.retry_s)
 
     async def _timer(self) -> None:
         while True:
             await asyncio.sleep(self.config.interval_s)
-            self.recompute()
+            try:
+                self.recompute()
+            except Exception:
+                log.exception("projection failed")
+
+    async def watch_versions(self, interval: float = 1.0) -> None:
+        """Publish ``version`` to every subscriber and reload the plan when it changes on disk."""
+        first = True
+        async for data in watch_current(self.cruise.path / "plan", interval=interval):
+            if first:
+                first = False
+                continue
+            self._publish("version", data)
+            try:
+                self.on_plan_changed()
+            except Exception:
+                log.exception("plan reload failed")
 
     async def run(self) -> None:
-        """Consume the feed and recompute on a timer until cancelled."""
-        tasks = [asyncio.create_task(self._timer())]
-        if self.feed is not None:
+        """Consume the feed, watch the plan version, and recompute on a timer until cancelled."""
+        tasks = [asyncio.create_task(self._timer()), asyncio.create_task(self.watch_versions())]
+        if self.feed_factory is not None:
             tasks.append(asyncio.create_task(self._consume()))
         try:
             await asyncio.gather(*tasks)

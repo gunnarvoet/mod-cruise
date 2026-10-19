@@ -25,6 +25,19 @@ def test_append_splits_by_utc_day_and_appends_on_reopen(tmp_path):
     assert read_all(tmp_path)[0].depth_m is None
 
 
+def test_read_track_skips_a_truncated_line(tmp_path, caplog):
+    a = rec(datetime(2025, 10, 26, 23, 59, 45, tzinfo=UTC))
+    b = rec(datetime(2025, 10, 26, 23, 59, 55, tzinfo=UTC))
+    path = append_record(tmp_path, a)
+    append_record(tmp_path, b)
+    with open(path, "a") as f:
+        f.write("2025-10-26T23:5")  # power loss mid-append
+    rows = read_track(path)
+    assert [r.time for r in rows] == [a.time, b.time]
+    assert "2025-10-26.csv" in caplog.text and "1 unreadable" in caplog.text
+    assert len(read_all(tmp_path)) == 2
+
+
 def test_geojson_decimates(datadir):
     recs = read_track(datadir / "dy202-day3.csv")
     fc = to_geojson(recs, max_points=500)

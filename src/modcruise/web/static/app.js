@@ -10,7 +10,7 @@ import { destination } from "./geo.js";
 import { itemPositions, newItem } from "./items.js";
 import { renderBudget } from "./budget.js";
 import { openImportDialog } from "./importer.js";
-import { attachLive, createLiveState } from "./live.js";
+import { attachLive, createLiveState, shouldDeferRender } from "./live.js";
 
 // Script errors land in the readout, so a broken page says why instead of staying dark.
 window.__errors = [];
@@ -36,7 +36,10 @@ const manifest = cruise.manifest ?? {
 const handle = createMap($("map"), manifest, { editable: true });
 const state = createState({ storage: window.localStorage, cruiseId: cruise.config.cruise_id });
 // The live ship: position, projection, and the server clock for the "now" actions.
-const live = createLiveState({ staleAfterS: cruise.config.feed?.stale_after_s ?? 60 });
+const live = createLiveState({
+  staleAfterS: cruise.config.feed?.stale_after_s ?? 60,
+  logIntervalS: cruise.config.feed?.log_interval_s ?? 10,
+});
 window.mapHandle = handle;
 window.appState = state;
 
@@ -425,6 +428,9 @@ api.events({
   position: (ev) => live.applyPosition(ev),
   projection(ev) {
     live.applyProjection(ev);
+    // a field being typed or a row being dragged must survive the periodic projection
+    if (shouldDeferRender(document.activeElement, [$("item-panel"), $("schedule"), $("params-panel")])) return;
+    if (document.querySelector("#schedule tr.over")) return;
     renderSchedule($("schedule"), state, ui.result, scheduleHandlers, live);
     renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers, live);
   },

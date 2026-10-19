@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { createLiveState } from "../../src/modcruise/web/static/live.js";
+import { createLiveState, createTrackBuffer, shouldDeferRender } from "../../src/modcruise/web/static/live.js";
 
 const REC = { time: "2025-10-26T14:32:07Z", lat: 32, lon: -16, sog_kn: 9.8, cog: 284.5, heading: 285, depth_m: null, source: "underway:x.gps" };
 
@@ -73,6 +73,29 @@ test("projection replaces and exposes rows, position listeners fire", () => {
   assert.equal(live.projection.rows[0].delta_hours, 1.5);
   assert.equal(live.currentVersion, 3);
   assert.deepEqual(got, ["transit", 32]);
+});
+
+test("track buffer appends at the log interval and stays capped", () => {
+  const buf = createTrackBuffer({ intervalS: 10, max: 5 });
+  assert.equal(buf.push(-16, 32, "2025-10-26T10:00:00Z"), true);
+  assert.equal(buf.push(-16.001, 32, "2025-10-26T10:00:01Z"), false); // 1 s later: skipped
+  assert.equal(buf.push(-16.002, 32, "2025-10-26T10:00:10Z"), true);
+  assert.equal(buf.coords.length, 2);
+  for (let k = 2; k < 12; k++) buf.push(-16 - k * 0.001, 32, `2025-10-26T10:${String(k).padStart(2, "0")}:00Z`);
+  assert.ok(buf.coords.length <= 5);
+  assert.deepEqual(buf.coords[buf.coords.length - 1], [-16.011, 32]);
+  buf.reset([[-17, 33], [-17.1, 33]]);
+  assert.equal(buf.coords.length, 2);
+  assert.equal(buf.push(-17.2, 33, "2025-10-26T11:00:00Z"), true);
+});
+
+test("renders are deferred while a field in the panel has focus", () => {
+  const input = {};
+  const panel = { contains: (el) => el === input };
+  const other = { contains: () => false };
+  assert.equal(shouldDeferRender(input, [panel, other]), true);
+  assert.equal(shouldDeferRender({}, [panel, other]), false);
+  assert.equal(shouldDeferRender(null, [panel]), false);
 });
 
 test("wall clock before the first event", () => {

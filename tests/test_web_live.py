@@ -2,6 +2,7 @@ import shutil
 import time
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 
 from modcruise.feed import PositionRecord
@@ -85,7 +86,7 @@ def test_events_carry_position_and_projection(fake_live):
     kinds = [e["event"] for e in events]
     assert "position" in kinds and "projection" in kinds
     pos = next(e for e in events if e["event"] == "position")["data"]
-    assert set(pos) == {"record", "received_at", "age_s", "stale", "now"}
+    assert set(pos) == {"record", "received_at", "age_s", "stale", "now", "feed_error"}
     proj = next(e for e in events if e["event"] == "projection")["data"]
     assert (
         set(proj) == {"now", "current_version", "summary"} and proj["summary"]["target_id"] == "s1"
@@ -126,8 +127,127 @@ def test_plan_change_rebuilds_cursor_from_log(fake_live, ship_client, ship_cruis
 def test_root_by_mode(client, ship_client):
     assert b"modcruise editor" in client.get("/").content
     assert client.get("/edit").status_code == 200
-    assert client.get("/ship").status_code in (200, 404)  # ship.html arrives in Task 9
-    assert ship_client.get("/edit").status_code == 200  # no accounts until Task 7
+    assert client.get("/ship").status_code == 200
+    assert ship_client.get("/edit", follow_redirects=False).status_code == 303  # login required
+
+
+async def test_feed_failure_is_reported_and_retried_while_the_timer_runs(ship_cruise_dir):
+    import asyncio
+
+    from modcruise.cruise import Cruise
+    from modcruise.web.live_state import FakeClock, LiveState
+
+    cruise = Cruise.open(ship_cruise_dir)
+    attempts = []
+
+    def factory():
+        attempts.append(1)
+        raise OSError("[Errno 98] address already in use")
+
+    cfg = cruise.config.projection.model_copy(update={"interval_s": 0.02})
+    live = LiveState(
+        cruise,
+        cfg,
+        cruise.config.feed,
+        FakeClock(datetime(2027, 3, 1, 10, tzinfo=UTC)),
+        factory,
+        retry_s=0.01,
+    )
+    q = live.subscribe()
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(live.run(), 0.15)
+    assert len(attempts) >= 3
+    assert "address already in use" in live.feed_error
+    snap = live.snapshot()
+    assert snap["feed"]["error"] == live.feed_error and snap["record"] is None
+    kinds = [q.get_nowait()["event"] for _ in range(q.qsize())]
+    assert "projection" in kinds  # the recompute timer survived the feed failure
+    assert "position" in kinds  # the error reached the pages
+
+
+async def test_feed_error_clears_on_the_first_record(ship_cruise_dir):
+    import asyncio
+
+    from modcruise.cruise import Cruise
+    from modcruise.web.live_state import FakeClock, LiveState
+
+    cruise = Cruise.open(ship_cruise_dir)
+    calls = []
+
+    async def good():
+        yield rec(datetime(2027, 3, 1, 10, tzinfo=UTC), 0.1, 0.1, 9.0)
+        await asyncio.sleep(10)
+
+    def factory():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("underway not importable")
+        return good()
+
+    live = LiveState(
+        cruise,
+        cruise.config.projection,
+        cruise.config.feed,
+        FakeClock(datetime(2027, 3, 1, 10, tzinfo=UTC)),
+        factory,
+        retry_s=0.01,
+    )
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(live.run(), 0.2)
+    assert live.record is not None and live.feed_error is None
+
+
+async def test_version_watcher_in_live_state_rebuilds_once(ship_cruise_dir, plan_json):
+    import asyncio
+
+    from modcruise.cruise import Cruise
+    from modcruise.models import Plan
+    from modcruise.web.live_state import FakeClock, LiveState
+
+    cruise = Cruise.open(ship_cruise_dir)
+    live = LiveState(
+        cruise,
+        cruise.config.projection,
+        cruise.config.feed,
+        FakeClock(datetime(2027, 3, 1, 10, tzinfo=UTC)),
+        None,
+    )
+    q1, q2 = live.subscribe(), live.subscribe()
+    task = asyncio.create_task(live.watch_versions(interval=0.01))
+    await asyncio.sleep(0.03)  # let the watcher take its first reading
+    cruise.save(Plan.model_validate(plan_json), author="other", message="from a notebook")
+    ev = await asyncio.wait_for(q1.get(), 2)
+    assert ev["event"] == "version" and ev["data"]["current_version"] == 3
+    proj = await asyncio.wait_for(q1.get(), 2)
+    assert proj["event"] == "projection" and proj["data"]["current_version"] == 3
+    await asyncio.sleep(0.05)
+    assert q2.qsize() == 2  # one version and one projection event per subscriber, no more
+    task.cancel()
+
+
+def test_rebuild_window_spans_midnight(fake_live, ship_cruise_dir):
+    # on station since 22:00 the day before; a save at 00:30 must not infer an arrival at 00:00
+    day1 = datetime(2027, 3, 1, tzinfo=UTC)
+    fake_live.clock.set_now(day1 + timedelta(hours=9))
+    fake_live.on_record(rec(day1 + timedelta(hours=9), 0.1, 0.1, 9.0), day1 + timedelta(hours=9))
+    for k in range(0, 150, 10):
+        t = day1 + timedelta(hours=22, minutes=k)
+        fake_live.clock.set_now(t)
+        fake_live.on_record(rec(t, 1.0, 1.0, 0.2), t)
+    assert fake_live.cursor.inferred["s1"].arrived == day1 + timedelta(hours=22)
+    fake_live.clock.set_now(day1 + timedelta(hours=24, minutes=30))
+    fake_live.on_plan_changed()
+    assert fake_live.cursor.inferred["s1"].arrived == day1 + timedelta(hours=22)
+    assert fake_live.cursor.inferred["p0"].departed == day1 + timedelta(hours=9)
+
+
+def test_corrupt_track_line_does_not_stop_startup(ship_cruise_dir):
+    from fastapi.testclient import TestClient
+
+    (ship_cruise_dir / "track" / "2025-10-26.csv").write_text(
+        "time,lat,lon,sog_kn,cog,heading,depth_m,source\n2025-10-26T23:5"
+    )
+    assert TestClient(create_app(ship_cruise_dir)).get("/api/live").status_code == 200
 
 
 def test_replay_lifespan_starts_feed(ship_cruise_dir):

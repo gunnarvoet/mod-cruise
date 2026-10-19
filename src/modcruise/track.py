@@ -5,11 +5,14 @@ append mode on every write, so a restart continues the day's file.
 """
 
 import csv
+import logging
 from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 
 from modcruise.feed import PositionRecord, iso_z
+
+log = logging.getLogger("modcruise.track")
 
 COLUMNS = ("time", "lat", "lon", "sog_kn", "cog", "heading", "depth_m", "source")
 
@@ -33,9 +36,18 @@ def append_record(track_dir: Path, rec: PositionRecord) -> Path:
 
 
 def read_track(path: Path) -> list[PositionRecord]:
-    """Read one track CSV."""
+    """Read one track CSV, skipping rows that do not parse (a truncated line after a crash)."""
+    out: list[PositionRecord] = []
+    bad = 0
     with open(path, newline="") as f:
-        return [PositionRecord.from_dict(row) for row in csv.DictReader(f)]
+        for row in csv.DictReader(f):
+            try:
+                out.append(PositionRecord.from_dict(row))
+            except (KeyError, TypeError, ValueError):
+                bad += 1
+    if bad:
+        log.warning("%s: %d unreadable row(s) skipped", Path(path).name, bad)
+    return out
 
 
 def read_all(track_dir: Path, since: datetime | None = None) -> list[PositionRecord]:

@@ -48,7 +48,10 @@ const manifest = cruise.manifest ?? {
   colormap: "Blues_r",
 };
 const handle = createMap($("map"), manifest, { editable: false });
-const live = createLiveState({ staleAfterS: cruise.config.feed?.stale_after_s ?? 60 });
+const live = createLiveState({
+  staleAfterS: cruise.config.feed?.stale_after_s ?? 60,
+  logIntervalS: cruise.config.feed?.log_interval_s ?? 10,
+});
 live.setFollow(prefs.follow);
 window.shipPage = { handle, live, cruise };
 
@@ -127,8 +130,12 @@ function renderClock() {
   const age = live.ageS();
   const ageEl = $("age");
   if (age == null) {
-    ageEl.textContent = live.feed ? `waiting for ${live.feed.label}` : "no position feed";
-    ageEl.className = "age dim";
+    ageEl.textContent = live.feedError
+      ? `feed error: ${live.feedError}`
+      : live.feed
+        ? `waiting for ${live.feed.label}`
+        : "no position feed";
+    ageEl.className = live.feedError ? "age stale" : "age dim";
   } else {
     ageEl.textContent = live.stale() ? `last fix ${formatAge(age)} ago` : `fix ${formatAge(age)} ago`;
     ageEl.className = live.stale() ? "age stale" : "age dim";

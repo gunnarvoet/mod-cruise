@@ -82,6 +82,15 @@ def test_login_next_keeps_relative_paths_only(ship_client, ship_cruise_dir):
     assert r.headers["location"] == "/edit"
 
 
+def test_login_page_escapes_next_and_error(ship_client, ship_cruise_dir):
+    crafted = '/"><b id=x>injected</b>'
+    r = ship_client.get("/login", params={"next": crafted})
+    assert r.status_code == 200 and "<b id=x>" not in r.text and "&quot;&gt;&lt;b" in r.text
+    Users(ship_cruise_dir / "users.toml").add("g", "pw")
+    r = ship_client.post("/login", data={"name": "g", "password": "no", "next": crafted})
+    assert r.status_code == 401 and "<b id=x>" not in r.text
+
+
 def test_solo_mode_ignores_users(client, cruise_dir, plan_json):
     Users(cruise_dir / "users.toml").add("x", "y")
     assert client.get("/edit").status_code == 200

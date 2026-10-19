@@ -60,11 +60,12 @@ async def poll(
     last_time: datetime | None = None
     first = True
     while True:
+        # the share copy and the netCDF parse block, so they run off the event loop
         try:
-            cruise.sync(source)
+            await asyncio.to_thread(cruise.sync, source)
         except Exception as e:  # SyncError, OSError: keep going with what is on disk
             log.warning("underway sync failed: %s", e)
-        rec = _newest(cruise, src, source)
+        rec = await asyncio.to_thread(_newest, cruise, src, source)
         if first and rec is not None:
             age = (now() - rec.time).total_seconds()
             if age > stale_after_s:

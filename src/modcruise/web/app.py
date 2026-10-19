@@ -7,6 +7,7 @@ page is served at the root; in solo mode the editor is.
 
 import asyncio
 import contextlib
+import html
 import json
 import sys
 import tempfile
@@ -34,7 +35,7 @@ from modcruise.models import Plan
 from modcruise.pod import plan_of_day
 from modcruise.schedule import ScheduleError
 from modcruise.web.compute import compute_response, iso
-from modcruise.web.events import watch_current, watch_layers
+from modcruise.web.events import watch_layers
 from modcruise.web.live_state import LiveState, ReplayClock, WallClock
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -115,9 +116,10 @@ def _safe_next(value: str | None) -> str:
 
 
 def _login_page(error: str = "", next_path: str = "/edit", status: int = 200) -> HTMLResponse:
-    html = (STATIC_DIR / "login.html").read_text()
-    html = html.replace("{error}", error).replace("{next}", _safe_next(next_path))
-    return HTMLResponse(html, status_code=status)
+    page = (STATIC_DIR / "login.html").read_text()
+    page = page.replace("{error}", html.escape(error, quote=True))
+    page = page.replace("{next}", html.escape(_safe_next(next_path), quote=True))
+    return HTMLResponse(page, status_code=status)
 
 
 def create_app(cruise_dir: Path) -> FastAPI:
@@ -129,8 +131,16 @@ def create_app(cruise_dir: Path) -> FastAPI:
     clock = (
         ReplayClock() if feed_config is not None and feed_config.kind == "replay" else WallClock()
     )
-    feed = None if feed_config is None else make_feed(feed_config, cruise.path)
-    live = LiveState(cruise, cruise.config.projection, feed_config, clock, feed)
+    # A factory, so a feed that fails at start (port taken, share not mounted) is retried.
+    if feed_config is None:
+        feed_factory = None
+    else:
+        make_feed(feed_config, cruise.path)  # a bad config still fails at serve start
+
+        def feed_factory():
+            return make_feed(feed_config, cruise.path)
+
+    live = LiveState(cruise, cruise.config.projection, feed_config, clock, feed_factory)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -247,8 +257,10 @@ def create_app(cruise_dir: Path) -> FastAPI:
     def compute(plan: Plan, drop: str | None = Query(default=None)):
         return compute_response(plan, cruise, drop=drop)
 
+    # save and restore are async so they run on the event loop with the live state,
+    # never on a worker thread beside it
     @app.post("/api/plan/save")
-    def save(body: SaveBody, author: str = Depends(require_editor)):
+    async def save(body: SaveBody, author: str = Depends(require_editor)):
         try:
             saved = cruise.save(body.plan, author=author, message=body.message, force=body.force)
         except StaleVersionError:
@@ -263,7 +275,7 @@ def create_app(cruise_dir: Path) -> FastAPI:
         return _plan_dict(saved)
 
     @app.post("/api/plan/restore")
-    def restore(body: RestoreBody, author: str = Depends(require_editor)):
+    async def restore(body: RestoreBody, author: str = Depends(require_editor)):
         try:
             restored = cruise.restore(body.version, author=author, message=body.message)
         except FileNotFoundError:
@@ -433,21 +445,16 @@ def create_app(cruise_dir: Path) -> FastAPI:
     @app.get("/api/events")
     async def events():
         async def gen():
+            # version events come from the live state's single watcher; the first
+            # message tells the client the version it connected at
             queue = live.subscribe()
-
-            async def versions():
-                first = True
-                async for data in watch_current(cruise.path / "plan"):
-                    if not first:
-                        live.on_plan_changed()
-                    first = False
-                    queue.put_nowait({"event": "version", "data": data})
+            queue.put_nowait({"event": "version", "data": {"current_version": live.plan_version}})
 
             async def layers():
                 async for _ in watch_layers(layers_dir):
                     queue.put_nowait({"event": "layers", "data": list_layers()})
 
-            tasks = [asyncio.create_task(versions()), asyncio.create_task(layers())]
+            tasks = [asyncio.create_task(layers())]
             last_position = 0.0
             try:
                 while True:

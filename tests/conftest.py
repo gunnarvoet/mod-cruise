@@ -139,7 +139,7 @@ def fake_live(ship_cruise_dir):
 
     cruise = Cruise.open(ship_cruise_dir)
     clock = FakeClock(datetime(2027, 3, 1, 10, tzinfo=UTC))  # the fixture plan departs 2027-03-01
-    return LiveState(cruise, cruise.config.projection, cruise.config.feed, clock, feed=None)
+    return LiveState(cruise, cruise.config.projection, cruise.config.feed, clock, None)
 
 
 @pytest.fixture(scope="session")

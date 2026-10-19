@@ -300,10 +300,12 @@ on-station state changes. In replay, time advances with the replay clock.
 Detection keeps a cursor over the plan in the server's memory: the inferred arrivals and
 departures so far, the current target, and the time the on-station conditions were first met
 for it. At startup, and whenever a new plan version is saved, the cursor is rebuilt by running
-the detector over the saved plan's actual times and the current UTC day's position log, which
-has a fix every `log_interval_s`. A restart therefore loses nothing that the log holds. An
-editor's actual times always win over inferred ones, so a save that marks a station departed
-by hand moves the cursor to match.
+the detector over the saved plan's actual times and the position log from the latest
+editor-set actual time in the plan, else from the first port's departure, else from 48 hours
+back (revised 2026-10-19 after review: a window of the current UTC day alone made a save after
+midnight infer every arrival at 00:00). The log has a fix every `log_interval_s`, so a restart
+loses nothing that the log holds. An editor's actual times always win over inferred ones, so a
+save that marks a station departed by hand moves the cursor to match.
 
 ## Server
 
