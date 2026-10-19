@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
@@ -137,3 +138,21 @@ def test_config_with_newline_in_name_round_trips(tmp_path):
     cfg = CFG.model_copy(update={"name": 'Line one\nline two\t"quoted"'})
     Cruise.init(tmp_path / "c", cfg)
     assert Cruise.open(tmp_path / "c").config.name == cfg.name
+
+
+def test_config_round_trip_with_grids(tmp_path):
+    cfg = m.CruiseConfig(
+        name="n",
+        ship="s",
+        cruise_id="c",
+        bathymetry=[
+            m.GridSpec(name="fine", path=Path("fine.nc"), var="depth", positive_down=True),
+            m.GridSpec(name="srtm", path=Path("/abs/srtm.nc"), global_=True),
+        ],
+        basemap=m.BasemapConfig(box=[-17.6, -16.0, 32.0, 33.4]),
+    )
+    Cruise.init(tmp_path / "x", cfg)
+    back = Cruise.open(tmp_path / "x").config
+    assert back.bathymetry == cfg.bathymetry
+    assert back.basemap.box == [-17.6, -16.0, 32.0, 33.4]
+    assert back.grid_paths(tmp_path / "x") == [tmp_path / "x" / "fine.nc", Path("/abs/srtm.nc")]

@@ -48,26 +48,40 @@ def _toml_value(v) -> str:
             .replace("\t", "\\t")
         )
         return f'"{escaped}"'
+    if isinstance(v, Path):
+        return _toml_value(str(v))
+    if isinstance(v, list):
+        return "[" + ", ".join(_toml_value(x) for x in v) + "]"
     raise TypeError(f"cannot write {type(v).__name__} to TOML")
 
 
+def _table_lines(table: dict) -> list[str]:
+    return [f"{k} = {_toml_value(v)}" for k, v in table.items() if v is not None]
+
+
 def _write_toml(data: dict, path: Path) -> None:
-    """Write a flat or one-level nested dict as TOML. ``None`` values are skipped."""
+    """Write a dict as TOML: scalars, then ``[table]`` sections, then ``[[array]]`` tables.
+
+    ``None`` values are skipped. Lists of scalars become inline arrays; lists of
+    dicts become arrays of tables. Tables nest one level only.
+    """
     lines: list[str] = []
     tables: list[tuple[str, dict]] = []
+    arrays: list[tuple[str, list[dict]]] = []
     for k, v in data.items():
         if v is None:
             continue
         if isinstance(v, dict):
             tables.append((k, v))
+        elif isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
+            arrays.append((k, v))
         else:
             lines.append(f"{k} = {_toml_value(v)}")
     for name, table in tables:
-        lines.append("")
-        lines.append(f"[{name}]")
-        for k, v in table.items():
-            if v is not None:
-                lines.append(f"{k} = {_toml_value(v)}")
+        lines += ["", f"[{name}]", *_table_lines(table)]
+    for name, rows in arrays:
+        for row in rows:
+            lines += ["", f"[[{name}]]", *_table_lines(row)]
     path.write_text("\n".join(lines) + "\n")
 
 
@@ -98,7 +112,7 @@ class Cruise:
         params = Params() if params is None else params
         for d in SUBDIRS:
             (path / d).mkdir(parents=True, exist_ok=True)
-        _write_toml(config.model_dump(), path / "cruise.toml")
+        _write_toml(config.model_dump(by_alias=True), path / "cruise.toml")
         _write_toml(params.model_dump(), path / "params.toml")
         c = cls(path, config, params)
         c.save(Plan(params=params), author="init", message="empty plan")

@@ -13,6 +13,7 @@ from pydantic import (
     AfterValidator,
     AwareDatetime,
     BaseModel,
+    ConfigDict,
     Field,
     field_validator,
     model_validator,
@@ -281,6 +282,56 @@ class Plan(BaseModel):
         return cls.model_validate_json(text)
 
 
+class GridSpec(BaseModel):
+    """One bathymetry grid in the cruise configuration.
+
+    Parameters
+    ----------
+    name : str
+        Short name reported with every depth taken from this grid.
+    path : Path
+        netCDF file; relative paths resolve against the cruise directory.
+    var : str
+        Elevation or depth variable.
+    positive_down : bool
+        ``True`` when ``var`` is depth positive downward.
+    global_ : bool
+        The one grid covering the globe, written as ``global`` in TOML.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str
+    path: Path
+    var: str = "z"
+    positive_down: bool = False
+    global_: bool = Field(default=False, alias="global")
+
+
+class BasemapConfig(BaseModel):
+    """The ``[basemap]`` section: tile box, zoom range, and contour defaults."""
+
+    box: list[float] | None = None
+    max_zoom: int = 14
+    global_max_zoom: int = 6
+    contour_interval_m: float = 200.0
+    thick_contours_m: list[float] = Field(default_factory=lambda: [1000, 2000, 3000, 4000])
+    shore_contour_m: float = 100.0
+    colormap: str = "Blues_r"
+
+    @field_validator("box")
+    @classmethod
+    def _box_order(cls, v: list[float] | None) -> list[float] | None:
+        if v is None:
+            return v
+        if len(v) != 4:
+            raise ValueError("box needs four values: west, east, south, north")
+        w, e, s, n = v
+        if w >= e or s >= n:
+            raise ValueError("box must have west < east and south < north")
+        return v
+
+
 class CruiseConfig(BaseModel):
     """Contents of ``cruise.toml``."""
 
@@ -290,6 +341,18 @@ class CruiseConfig(BaseModel):
     utc_offset_hours: float = 0.0
     allowed_end: UtcDatetime | None = None
     mode: Literal["solo", "ship"] = "solo"
+    bathymetry: list[GridSpec] = Field(default_factory=list)
+    basemap: BasemapConfig = Field(default_factory=BasemapConfig)
+
+    @model_validator(mode="after")
+    def _one_global(self) -> "CruiseConfig":
+        if sum(g.global_ for g in self.bathymetry) > 1:
+            raise ValueError("only one bathymetry grid may be global")
+        return self
+
+    def grid_paths(self, root: Path) -> list[Path]:
+        """Grid files in configuration order, relative paths resolved against ``root``."""
+        return [g.path if g.path.is_absolute() else Path(root) / g.path for g in self.bathymetry]
 
 
 def load_params(path: Path) -> Params:

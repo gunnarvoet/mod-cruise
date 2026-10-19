@@ -125,3 +125,28 @@ def test_anchor_must_name_an_item():
             items=_plan().items,
             anchor=m.Anchor(item_id="nope", depart=datetime(2027, 3, 1, 8, tzinfo=UTC)),
         )
+
+
+def test_grid_spec_global_alias():
+    g = m.GridSpec.model_validate({"name": "srtm", "path": "a.nc", "global": True})
+    assert g.global_ is True
+    assert g.model_dump(by_alias=True)["global"] is True
+
+
+def test_config_rejects_two_global_grids():
+    with pytest.raises(ValidationError):
+        m.CruiseConfig(
+            name="n",
+            ship="s",
+            cruise_id="c",
+            bathymetry=[
+                {"name": "a", "path": "a.nc", "global": True},
+                {"name": "b", "path": "b.nc", "global": True},
+            ],
+        )
+
+
+def test_basemap_box_validation():
+    with pytest.raises(ValidationError):
+        m.BasemapConfig(box=[-16.0, -17.6, 32.0, 33.4])
+    assert m.BasemapConfig().thick_contours_m == [1000, 2000, 3000, 4000]
