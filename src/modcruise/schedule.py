@@ -40,6 +40,10 @@ class ScheduleRow:
     depart: datetime
     frozen: bool
     warnings: list[str] = field(default_factory=list)
+    #: Set by the live projection when the time came from the position log, never by the
+    #: schedule itself.
+    inferred_arrived: bool = False
+    inferred_departed: bool = False
 
 
 @dataclass
