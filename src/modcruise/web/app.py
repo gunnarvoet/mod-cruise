@@ -224,7 +224,10 @@ def create_app(cruise_dir: Path) -> FastAPI:
         if fmt not in EXPORT_TYPES:
             raise HTTPException(404, f"no export format {fmt}")
         plan = cruise.plan
-        schedule = cruise.schedule(plan)
+        try:
+            schedule = cruise.schedule(plan)
+        except ScheduleError as e:
+            raise HTTPException(409, str(e)) from None
         version = plan.meta.version if plan.meta else 0
         filename = f"{cruise.config.cruise_id}-v{version}.{fmt}"
         headers = {"content-disposition": f'attachment; filename="{filename}"'}

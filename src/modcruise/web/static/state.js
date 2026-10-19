@@ -8,6 +8,7 @@ export function createState({ storage, cruiseId }) {
   const listeners = { change: [] };
   let plan = null;
   let baseVersion = null;
+  let readOnly = false;
   let undoStack = [];
   let redoStack = [];
   let dirty = false;
@@ -37,6 +38,13 @@ export function createState({ storage, cruiseId }) {
     get baseVersion() {
       return baseVersion;
     },
+    // A version opened for viewing: apply refuses and emits "readonly" instead.
+    get readOnly() {
+      return readOnly;
+    },
+    set readOnly(v) {
+      readOnly = Boolean(v);
+    },
     get canUndo() {
       return undoStack.length > 0;
     },
@@ -56,6 +64,10 @@ export function createState({ storage, cruiseId }) {
     },
 
     apply(label, mutate) {
+      if (readOnly) {
+        emit("readonly", { label });
+        return;
+      }
       const next = clone(plan);
       mutate(next);
       undoStack.push(plan);
@@ -103,6 +115,21 @@ export function createState({ storage, cruiseId }) {
       dirty = false;
       state.clearDraft();
       emit("change", { label: "saved" });
+    },
+
+    // Load the stored draft with its own base version, so a save from a draft
+    // based on an older version meets the server's stale-version check.
+    restoreDraft() {
+      const d = state.draft();
+      if (!d?.plan) return false;
+      plan = clone(d.plan);
+      baseVersion = d.baseVersion ?? d.plan.meta?.version ?? null;
+      undoStack = [];
+      redoStack = [];
+      dirty = true;
+      state.selection.clear();
+      emit("change", { label: "draft" });
+      return true;
     },
 
     draft() {

@@ -128,3 +128,79 @@ test("storage failures do not break apply", () => {
   assert.equal(s.plan.items[0].position.lat, 5);
   assert.equal(s.draft(), null);
 });
+
+test("restoreDraft keeps the draft base version so a stale save meets the 409", () => {
+
+  const storage = stubStorage();
+
+  const s = createState({ storage, cruiseId: "c" });
+
+  s.load(plan()); // v2
+
+  s.apply("move", (p) => {
+
+    p.items[0].position.lat = 5;
+
+  });
+
+  const s2 = createState({ storage, cruiseId: "c" });
+
+  const current = plan();
+
+  current.meta.version = 5;
+
+  s2.load(current);
+
+  assert.equal(s2.restoreDraft(), true);
+
+  assert.equal(s2.baseVersion, 2);
+
+  assert.equal(s2.plan.items[0].position.lat, 5);
+
+  assert.equal(s2.dirty, true);
+
+});
+
+
+
+test("read only makes apply a no-op and keeps the draft untouched", () => {
+
+  const storage = stubStorage();
+
+  const s = createState({ storage, cruiseId: "c" });
+
+  s.load(plan());
+
+  s.readOnly = true;
+
+  let refused = 0;
+
+  s.on("readonly", () => refused++);
+
+  s.apply("move", (p) => {
+
+    p.items[0].position.lat = 5;
+
+  });
+
+  assert.equal(s.plan.items[0].position.lat, 1);
+
+  assert.equal(s.dirty, false);
+
+  assert.equal(s.canUndo, false);
+
+  assert.equal(s.draft(), null);
+
+  assert.equal(refused, 1);
+
+  s.readOnly = false;
+
+  s.apply("move", (p) => {
+
+    p.items[0].position.lat = 5;
+
+  });
+
+  assert.equal(s.plan.items[0].position.lat, 5);
+
+});

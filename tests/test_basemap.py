@@ -246,3 +246,39 @@ def test_build_madeira_box_zoom7(tmp_path):
     sea = decode_terrain_rgb(np.asarray(Image.open(tmp_path / "m/basemap/terrain/7/57/52.png")))
     assert land.max() > 0 and sea.max() < 0
     assert land.min() < -3000  # deep water in the same tile, so the grids were sampled
+
+
+def test_render_tile_regional_grid_stays_in_its_longitude_span(
+    grid_file_360, grid_file_global, tmp_path
+):
+    """A regional grid must not wrap around the globe: pixels in its latitude band but
+
+
+    outside its longitude span come from the global grid. The wrapped grid alone answers
+
+
+    inside its span, so the test fails if the [0, 360) grid is skipped."""
+
+    b = Bathymetry.from_specs(
+        [
+            GridSpec(name="wrapped", path=grid_file_360),
+            GridSpec(name="glob", path=grid_file_global, global_=True),
+        ],
+        root=tmp_path,
+    )
+
+    tile = render_tile(b, 3, 3, 3, regional=True)
+
+    lats, lons = pixel_centers(3, 3, 3)
+
+    i, j = _px(lats, lons, 2.0, -2.0)  # inside the wrapped grid
+
+    assert tile[i, j] == pytest.approx(-1000.0 - 100.0 * lats[i], abs=0.01)
+
+    i, j = _px(lats, lons, 2.0, -30.0)  # same latitude band, west of the grid
+
+    assert tile[i, j] == pytest.approx(-3000.0)
+
+    i, j = _px(lats, lons, 2.0, -6.5)  # just beyond the first node, past the half cell
+
+    assert tile[i, j] == pytest.approx(-3000.0)

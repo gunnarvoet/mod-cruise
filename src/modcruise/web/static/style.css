@@ -436,3 +436,8 @@ html[data-theme="light"] .budget .daylight {
   gap: 8px;
   align-items: center;
 }
+
+.tool.disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}

@@ -214,8 +214,11 @@ def sample(window: Window, lats: np.ndarray, lons: np.ndarray) -> np.ndarray:
     A cell with a missing corner falls back to the valid corner with the
     largest weight, so coverage edges stay sharp instead of bleeding NaN.
     """
+    # only a window that closes the globe wraps; a regional window ends at its edges
+    span = window.lon[-1] - window.lon[0] + 2.0 * window.half_dlon
+    wrap = bool(span >= 360.0 - 1e-6)
     i0, i1, fi, oki = _bracket(window.lat, lats, window.half_dlat, wrap=False)
-    j0, j1, fj, okj = _bracket(window.lon, lons, window.half_dlon, wrap=True)
+    j0, j1, fj, okj = _bracket(window.lon, lons, window.half_dlon, wrap=wrap)
     z = window.z
     corners = np.stack(
         [z[np.ix_(i0, j0)], z[np.ix_(i1, j0)], z[np.ix_(i0, j1)], z[np.ix_(i1, j1)]]

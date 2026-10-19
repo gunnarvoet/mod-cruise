@@ -82,7 +82,8 @@ def parse_text(text: str) -> ImportResult:
         line = line.strip()
         if not line:
             continue
-        name, _, rest = line.partition(" ")
+        name, *tail = line.split(None, 1)  # any whitespace, so a pasted tab works
+        rest = tail[0] if tail else ""
         try:
             lat, lon = _split_coords(rest)
         except ValueError as e:

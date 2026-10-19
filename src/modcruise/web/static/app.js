@@ -68,6 +68,9 @@ function renderAll() {
     for (const id of ui.flashIds) flashRow(id);
     ui.flashIds = [];
   }
+  if (state.readOnly) {
+    for (const e of document.querySelectorAll("#item-panel input, #item-panel select, #item-panel button, #params-panel input, #params-panel select, #schedule .sched-foot button")) e.disabled = true;
+  }
   document.dispatchEvent(new CustomEvent("modcruise:render"));
 }
 
@@ -98,11 +101,13 @@ function renderActions() {
   const exp = document.createElement("div");
   exp.className = "tools";
   exp.append("export: ");
+  // Exports read the saved plan on disk, so they wait for a save.
   for (const fmt of ["csv", "nc", "geojson", "kml"]) {
     const a = document.createElement("a");
-    a.className = "tool";
+    a.className = state.dirty ? "tool disabled" : "tool";
     a.textContent = fmt;
-    a.href = api.exportUrl(fmt, ui.coords ?? "dm");
+    if (state.dirty) a.title = "save first: exports read the saved version";
+    else a.href = api.exportUrl(fmt, ui.coords ?? "dm");
     exp.append(a);
   }
   const coords = document.createElement("select");
@@ -157,7 +162,7 @@ async function recompute(label) {
   if (seq !== computeSeq) return; // a newer edit is in flight
   // A hard zone violation introduced by this edit refuses the edit. Imports,
   // restores, loads, and undo never pass through this gate.
-  const gated = !["load", "saved", "undo", "redo", "revert", "select", "import", "restore"].includes(label);
+  const gated = !["load", "saved", "undo", "redo", "revert", "select", "import", "restore", "draft"].includes(label);
   if (gated && ui.result) {
     const before = new Set(ui.result.violations.map((v) => v.key));
     const fresh = result.violations.filter((v) => v.mode === "hard" && !before.has(v.key));
@@ -172,6 +177,8 @@ async function recompute(label) {
   ui.result = result;
   renderAll();
 }
+
+state.on("readonly", () => banner(`Viewing v${ui.viewing} read-only. Edits are refused.`, 0, [["back to current", () => loadCurrent()]]));
 
 state.on("change", (ev) => {
   if (ev.label === "select") {
@@ -278,6 +285,7 @@ const versionHandlers = {
   async open(version) {
     const plan = await api.getPlan(version);
     ui.viewing = version;
+    state.readOnly = true;
     state.load(plan);
     banner(`Viewing v${version} read-only.`, 0, [["back to current", () => loadCurrent()]]);
   },
@@ -334,6 +342,7 @@ async function saveWith(message, force) {
 async function loadCurrent({ keepDraft = false } = {}) {
   const plan = await api.getPlan();
   ui.viewing = null;
+  state.readOnly = false;
   if (!keepDraft) state.clearDraft();
   state.load(plan);
   hideBanner();
@@ -373,8 +382,8 @@ async function boot() {
       : `An unsaved draft from ${draft.savedAt.slice(0, 16).replace("T", " ")} exists.`;
     banner(text, 0, [
       ["restore the draft", () => {
-        state.load({ ...draft.plan, meta: plan.meta });
-        state.apply("draft", () => {});
+        state.restoreDraft();
+        hideBanner();
       }],
       ["discard it", () => {
         state.clearDraft();

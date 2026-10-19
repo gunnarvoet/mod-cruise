@@ -437,7 +437,8 @@ export function setupEditing(editor) {
   const refreshIsobathSoon = debounce(refreshIsobath, 300);
   isobathInput.addEventListener("change", refreshIsobath);
   map.on("moveend", refreshIsobathSoon);
-  map.on("load", refreshIsobathSoon);
+  if (map.loaded()) refreshIsobathSoon();
+  else map.on("load", refreshIsobathSoon);
   editor.refreshIsobath = refreshIsobath;
 
   // The rotate handle shares the preview source with the modes; redraw it on selection changes.

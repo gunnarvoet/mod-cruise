@@ -83,3 +83,21 @@ def test_pod_rows_and_notes(client):
 def test_pod_page_served(client):
     r = client.get("/pod")
     assert r.status_code == 200 and "Plan of the day" in r.text
+
+
+def test_export_unschedulable_plan_is_409(client):
+    """A saved plan without a departing port cannot be scheduled: 409, not 500."""
+
+    plan = client.get("/api/plan").json()
+
+    plan["items"] = [it for it in plan["items"] if it["kind"] != "port"]
+
+    r = client.post("/api/plan/save", json={"plan": plan, "message": "no ports"})
+
+    assert r.status_code == 200
+
+    r = client.get("/api/export/csv")
+
+    assert r.status_code == 409
+
+    assert "port" in r.json()["detail"].lower()

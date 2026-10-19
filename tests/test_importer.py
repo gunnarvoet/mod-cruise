@@ -20,8 +20,10 @@ def test_new_id_shape():
 
 
 def test_text_both_formats():
-    r = parse_text("S01 35 12.4 N 28 40.1 W\nS02 -28.6683 35.2067\nbad line\n\n")
-    assert [i.name for i in r.items] == ["S01", "S02"]
+    text = "S01 35 12.4 N 28 40.1 W\nS02 -28.6683 35.2067\nS03\t35 12.4 N\t28 40.1 W\nbad line\n\n"
+    r = parse_text(text)
+    assert [i.name for i in r.items] == ["S01", "S02", "S03"]
+    assert r.items[2].position.lat == pytest.approx(35.2067, abs=1e-4)  # tab separated
     assert r.items[0].position.lat == pytest.approx(35.2067, abs=1e-4)
     assert r.items[0].position.lon == pytest.approx(-28.6683, abs=1e-4)
     assert r.items[1].position.lat == pytest.approx(-28.6683)

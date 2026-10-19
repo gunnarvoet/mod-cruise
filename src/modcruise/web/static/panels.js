@@ -284,6 +284,8 @@ export function renderParams(container, state, ui) {
     let input;
     if (typeof value === "boolean") {
       input = checkbox(value, (v) => state.apply("params", (p) => setPath(p.params, path, v)));
+    } else if (path[path.length - 1] === "zone_mode") {
+      input = selectField(value ?? "soft", ["soft", "hard"], (v) => state.apply("params", (p) => setPath(p.params, path, v)));
     } else {
       input = numberField(value, Number.isInteger(value) ? 1 : 0.1, (v) => state.apply("params", (p) => setPath(p.params, path, v)));
     }
