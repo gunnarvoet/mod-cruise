@@ -1,0 +1,207 @@
+import tomllib
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from modcruise import cli
+from modcruise.basemap import (
+    build,
+    colormap_stops,
+    decode_terrain_rgb,
+    encode_terrain_rgb,
+    pixel_centers,
+    render_tile,
+    tile_bounds,
+    tiles_for_box,
+)
+from modcruise.bathymetry import Bathymetry
+from modcruise.cruise import Cruise
+from modcruise.models import BasemapConfig, CruiseConfig, GridSpec
+
+MADEIRA = Path.home() / "Projects/madeira/data"
+MADEIRA_GRIDS = [
+    GridSpec(
+        name="em710-25m",
+        path=MADEIRA / "cruises/dy202/mb/proc/dy202_em710_shelf_25m.nc",
+        var="depth",
+        positive_down=True,
+    ),
+    GridSpec(
+        name="em122-50m",
+        path=MADEIRA / "cruises/dy202/mb/proc/dy202_em122_cable_50m.nc",
+        var="depth",
+        positive_down=True,
+    ),
+    GridSpec(
+        name="emodnet",
+        path=MADEIRA / "external/bathy/madeira_emodnet_bathy.nc",
+        var="elevation",
+    ),
+    GridSpec(
+        name="srtm15",
+        path=Path.home() / "Data/bathymetry/smith_sandwell/SRTM15_V2.6.nc",
+        global_=True,
+    ),
+]
+
+
+def test_tile_bounds_zoom0_and_known_tile():
+    assert tile_bounds(0, 0, 0) == pytest.approx((-180.0, 180.0, -85.0511, 85.0511), abs=1e-3)
+    w, e, s, n = tile_bounds(7, 58, 51)  # the tile holding Madeira's west edge
+    assert w == pytest.approx(-16.875) and e == pytest.approx(-14.0625)
+    assert s < 32.0 < 33.4 < n
+
+
+def test_tiles_for_box_madeira_zoom7():
+    # x = floor((lon + 180) / 360 * 128): 57.74 and 58.31; y from Mercator: 51.39 and 51.98
+    assert tiles_for_box([-17.6, -16.0, 32.0, 33.4], 7) == [(57, 51), (58, 51)]
+
+
+def test_pixel_centers_shape_and_order():
+    lats, lons = pixel_centers(3, 4, 3)
+    assert lats.shape == (256,) and lons.shape == (256,)
+    assert lats[0] > lats[-1] and lons[0] < lons[-1]
+    assert lons[0] == pytest.approx(45 / 512)  # half a pixel east of lon 0
+
+
+def test_terrain_rgb_round_trip():
+    e = np.array([[-4484.0, 3.6], [0.0, -10000.0]])
+    assert decode_terrain_rgb(encode_terrain_rgb(e)) == pytest.approx(e, abs=0.1)
+    assert encode_terrain_rgb(e).dtype == np.uint8
+
+
+def _px(lats, lons, lat, lon):
+    return int(np.argmin(np.abs(lats - lat))), int(np.argmin(np.abs(lons - lon)))
+
+
+def test_render_tile_finest_wins_and_global_fills(
+    grid_file_named, grid_file_360, grid_file_global, tmp_path
+):
+    # named covers lat/lon -5..5 with NaN at (0, -5); the [0, 360) grid holds that node at
+    # lon 355; the global grid is -3000 everywhere with land at (30, 30)
+    b = Bathymetry.from_specs(
+        [
+            GridSpec(name="fine", path=grid_file_named, var="elevation"),
+            GridSpec(name="wrapped", path=grid_file_360),
+            GridSpec(name="glob", path=grid_file_global, global_=True),
+        ],
+        root=tmp_path,
+    )
+    # zoom 3, x=3, y=3 spans lon -45..0 and lat 0..40.98
+    tile = render_tile(b, 3, 3, 3, regional=True)
+    lats, lons = pixel_centers(3, 3, 3)
+    assert tile.shape == (256, 256) and not np.isnan(tile).any()
+    i, j = _px(lats, lons, 0.08, -4.98)
+    assert tile[i, j] == pytest.approx(-1000.0)  # NaN in fine, filled by the wrapped grid
+    i, j = _px(lats, lons, 2.0, -2.0)
+    assert tile[i, j] == pytest.approx(-1200.0)  # fine grid node at lat 2
+    i, j = _px(lats, lons, 30.0, -30.0)
+    assert tile[i, j] == pytest.approx(-3000.0)  # outside the regional grids
+    # zoom 3, x=4, y=3 spans lon 0..45: land from the global grid is positive
+    tile = render_tile(b, 3, 4, 3, regional=True)
+    lats, lons = pixel_centers(3, 4, 3)
+    i, j = _px(lats, lons, 30.0, 30.0)
+    assert tile[i, j] == pytest.approx(100.0)
+    # the global-only render ignores the regional grids
+    tile = render_tile(b, 3, 3, 3, regional=False)
+    lats, lons = pixel_centers(3, 3, 3)
+    i, j = _px(lats, lons, 2.0, -2.0)
+    assert tile[i, j] == pytest.approx(-3000.0)
+
+
+def test_load_window_strided_in_row_blocks(grid_file_global, monkeypatch):
+    from modcruise import basemap
+
+    monkeypatch.setattr(basemap, "BLOCK_BYTES", 36 * 4 * 4)  # four rows per block
+    g = Bathymetry([grid_file_global])._grids[0]
+    w = basemap.load_window(g, None, 3)
+    assert w.lat.size == 7 and w.lon.size == 12  # 19 and 36 nodes, every third
+    assert w.half_dlat == pytest.approx(15.0)
+    assert w.lat[0] == -90 and w.lon[0] == -180
+    # the land node at (30, 30) survives subsampling: indices 12 and 21 are multiples of 3
+    assert w.z[np.argmin(np.abs(w.lat - 30)), np.argmin(np.abs(w.lon - 30))] == 100.0
+    assert (w.z[w.z != 100.0] == -3000.0).all()
+
+
+def test_colormap_stops_span_depth_and_land():
+    stops = colormap_stops("Blues_r")
+    assert stops[0][0] == -6000 and stops[0][1].startswith("#") and len(stops[0][1]) == 7
+    assert [s[0] for s in stops[-2:]] == [0.0, 4000.0]
+    assert stops[-1][1] == "#c8c0a8"
+
+
+def _tiny_cruise(tmp_path, grid_file_named, grid_file_global):
+    cfg = CruiseConfig(
+        name="n",
+        ship="s",
+        cruise_id="c",
+        bathymetry=[
+            GridSpec(name="fine", path=grid_file_named, var="elevation"),
+            GridSpec(name="glob", path=grid_file_global, global_=True),
+        ],
+        basemap=BasemapConfig(box=[-2, 2, -2, 2], max_zoom=3, global_max_zoom=1),
+    )
+    return Cruise.init(tmp_path / "x", cfg)
+
+
+def test_build_writes_tiles_and_manifest(tmp_path, grid_file_named, grid_file_global):
+    c = _tiny_cruise(tmp_path, grid_file_named, grid_file_global)
+    counts = build(c, log=lambda *a: None)
+    assert counts == {0: 1, 1: 4, 2: 4, 3: 4}
+    assert (tmp_path / "x/basemap/terrain/3/4/3.png").exists()
+    manifest = tomllib.loads((tmp_path / "x/basemap/manifest.toml").read_text())
+    assert manifest["grids"] == ["fine", "glob"] and manifest["colormap"] == "Blues_r"
+    assert manifest["box"] == [-2, 2, -2, 2] and manifest["max_zoom"] == 3
+    assert manifest["thick_contours_m"] == [1000, 2000, 3000, 4000]
+    # a second build without force rewrites nothing
+    before = (tmp_path / "x/basemap/terrain/3/4/3.png").stat().st_mtime_ns
+    build(c, log=lambda *a: None)
+    assert (tmp_path / "x/basemap/terrain/3/4/3.png").stat().st_mtime_ns == before
+
+
+def test_build_box_defaults_to_regional_extent(tmp_path, grid_file_named, grid_file_global):
+    cfg = CruiseConfig(
+        name="n",
+        ship="s",
+        cruise_id="c",
+        bathymetry=[
+            GridSpec(name="fine", path=grid_file_named, var="elevation"),
+            GridSpec(name="glob", path=grid_file_global, global_=True),
+        ],
+        basemap=BasemapConfig(max_zoom=2, global_max_zoom=1),
+    )
+    c = Cruise.init(tmp_path / "y", cfg)
+    build(c, log=lambda *a: None)
+    manifest = tomllib.loads((tmp_path / "y/basemap/manifest.toml").read_text())
+    assert manifest["box"] == pytest.approx([-5.2, 5.2, -5.2, 5.2])
+
+
+def test_cli_basemap(tmp_path, grid_file_named, grid_file_global, capsys):
+    _tiny_cruise(tmp_path, grid_file_named, grid_file_global)
+    assert cli.main(["basemap", str(tmp_path / "x")]) == 0
+    assert (tmp_path / "x/basemap/manifest.toml").exists()
+    assert "zoom 3" in capsys.readouterr().out
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(
+    not all(g.path.exists() for g in MADEIRA_GRIDS), reason="Madeira grids or SRTM15+ missing"
+)
+def test_build_madeira_box_zoom7(tmp_path):
+    cfg = CruiseConfig(
+        name="Madeira",
+        ship="RRS James Cook",
+        cruise_id="JC",
+        bathymetry=MADEIRA_GRIDS,
+        # south edge at 31 so the zoom 7 row below Madeira (y = 52, all sea) is in the box
+        basemap=BasemapConfig(box=[-17.6, -16.0, 31.0, 33.4], max_zoom=7, global_max_zoom=6),
+    )
+    c = Cruise.init(tmp_path / "m", cfg)
+    build(c, zooms=[7], log=lambda *a: None)
+    from PIL import Image
+
+    land = decode_terrain_rgb(np.asarray(Image.open(tmp_path / "m/basemap/terrain/7/57/51.png")))
+    sea = decode_terrain_rgb(np.asarray(Image.open(tmp_path / "m/basemap/terrain/7/57/52.png")))
+    assert land.max() > 0 and sea.max() < 0
+    assert land.min() < -3000  # deep water in the same tile, so the grids were sampled

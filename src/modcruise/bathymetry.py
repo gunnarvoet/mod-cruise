@@ -113,15 +113,22 @@ class Bathymetry:
 
     def __init__(self, paths: Sequence[Path], var: str = "z", positive_down: bool = False) -> None:
         self._grids: list[_Grid] = [_open(Path(p).stem, Path(p), var, positive_down) for p in paths]
+        #: Name of the global grid; the last grid when none is marked global.
+        self.global_name: str | None = self._grids[-1].name if self._grids else None
 
     @classmethod
     def from_specs(cls, specs: Sequence[GridSpec], root: Path) -> "Bathymetry":
         """Open the grids of a cruise configuration, relative paths against ``root``."""
         b = cls.__new__(cls)
         b._grids = []
+        b.global_name = None
         for g in specs:
             path = g.path if g.path.is_absolute() else Path(root) / g.path
             b._grids.append(_open(g.name, path, g.var, g.positive_down))
+            if g.global_:
+                b.global_name = g.name
+        if b.global_name is None and b._grids:
+            b.global_name = b._grids[-1].name
         return b
 
     @property

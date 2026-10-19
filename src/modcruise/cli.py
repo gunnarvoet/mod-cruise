@@ -44,6 +44,10 @@ def _parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("versions", help="list saved plan versions")
     s.add_argument("dir", type=Path)
+
+    s = sub.add_parser("basemap", help="build the terrain tile set from the configured grids")
+    s.add_argument("dir", type=Path)
+    s.add_argument("--force", action="store_true", help="rewrite tiles that already exist")
     return p
 
 
@@ -128,7 +132,17 @@ def _cmd_versions(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_basemap(a: argparse.Namespace) -> int:
+    from modcruise.basemap import build
+
+    c = Cruise.open(a.dir)
+    counts = build(c, force=a.force, log=print)
+    print(f"wrote {sum(counts.values())} tiles to {a.dir / 'basemap' / 'terrain'}")
+    return 0
+
+
 _COMMANDS = {
+    "basemap": _cmd_basemap,
     "init": _cmd_init,
     "schedule": _cmd_schedule,
     "export": _cmd_export,

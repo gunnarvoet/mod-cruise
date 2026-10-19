@@ -36,6 +36,18 @@ def grid_file_named(tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
+def grid_file_global(tmp_path_factory):
+    """A 10 degree global grid: elevation -3000 everywhere, land at +100 near (30, 30)."""
+    p = tmp_path_factory.mktemp("bathyglobal") / "global.nc"
+    lat = np.arange(-90, 91, 10.0)
+    lon = np.arange(-180, 180, 10.0)
+    z = np.full((lat.size, lon.size), -3000.0)
+    z[np.argmin(np.abs(lat - 30)), np.argmin(np.abs(lon - 30))] = 100.0
+    xr.Dataset({"z": (("lat", "lon"), z)}, coords={"lat": lat, "lon": lon}).to_netcdf(p)
+    return p
+
+
+@pytest.fixture(scope="session")
 def grid_file_360(tmp_path_factory):
     p = tmp_path_factory.mktemp("bathy360") / "grid360.nc"
     lon = np.concatenate([np.arange(0, 6, 1.0), np.arange(355, 360, 1.0)])
