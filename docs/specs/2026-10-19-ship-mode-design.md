@@ -137,6 +137,7 @@ local_dir = "/home/gunnar/cruises/DY202"
 mount_root = "/mnt"
 source = "gps"
 interval_s = 30
+underway_src = "/home/gunnar/Projects/python/underway/src"   # optional, see Dependencies
 
 # udp
 host = "0.0.0.0"
@@ -464,13 +465,14 @@ created = "2026-10-19T19:00:00Z"
 ## Dependencies
 
 No new runtime dependencies for the server. NMEA parsing, scrypt, HMAC, and the UDP socket are
-standard library. `underway` is an optional dependency group, `[project.optional-dependencies]
-underway = ["underway"]`, with a `[tool.uv.sources]` entry pointing at the local checkout
-`../../python/underway` as an editable install. User's decision, 2026-10-19: the package is
-edited aboard with no internet, so an edit has to take effect at once. Every machine that syncs
-the extra needs `~/Projects/python/underway` beside `~/Projects/mod`, and the package is not on
-PyPI (checked 2026-10-19). The adapter imports `underway` lazily and, when the import fails,
-raises an error naming the extra to install.
+standard library. `underway` is not declared in `pyproject.toml`. The `underway` adapter imports it lazily, after
+inserting `[feed] underway_src` into `sys.path` when that key is set. User's decision,
+2026-10-19, revised the same day: the package is edited aboard with no internet, so an edit has
+to take effect at once, and an editable path source for an optional extra was tested with uv
+0.13.1 to break `uv sync` for the whole repo on any machine without the sibling checkout. The
+`sys.path` key keeps the repo independent of the checkout. `underway` needs numpy, pandas,
+xarray, and netCDF4, which this environment has. When the import fails, the adapter raises an
+error naming the key and the path it tried.
 Dev: `pytest-asyncio` for the feed and `LiveState` tests.
 
 ## Left to the builder
