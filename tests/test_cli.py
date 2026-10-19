@@ -85,6 +85,18 @@ def test_corrupt_plan_file_returns_one(tmp_path, capsys):
     assert c is not None
 
 
+def test_track_export_writes_netcdf(tmp_path, datadir):
+    import shutil
+
+    import xarray as xr
+
+    _seed(tmp_path / "c")
+    shutil.copy(datadir / "dy202-day3.csv", tmp_path / "c" / "track" / "2025-10-26.csv")
+    out = tmp_path / "track.nc"
+    assert main(["track", "export", str(tmp_path / "c"), str(out)]) == 0
+    assert xr.open_dataset(out).sizes["time"] == 2880
+
+
 def test_pod_header_prints_half_hour_offset(tmp_path, capsys):
     c = Cruise.init(
         tmp_path / "c",

@@ -1,0 +1,103 @@
+"""The position log: one CSV per UTC day under ``track/``, plus GeoJSON and netCDF views.
+
+Columns: ``time,lat,lon,sog_kn,cog,heading,depth_m,source``. Files are opened in
+append mode on every write, so a restart continues the day's file.
+"""
+
+import csv
+from collections.abc import Iterable
+from datetime import datetime
+from pathlib import Path
+
+from modcruise.feed import PositionRecord, iso_z
+
+COLUMNS = ("time", "lat", "lon", "sog_kn", "cog", "heading", "depth_m", "source")
+
+
+def day_file(track_dir: Path, t: datetime) -> Path:
+    return Path(track_dir) / f"{iso_z(t)[:10]}.csv"
+
+
+def append_record(track_dir: Path, rec: PositionRecord) -> Path:
+    """Append one record to its UTC day file, writing the header when the file is new."""
+    path = day_file(track_dir, rec.time)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not path.exists() or path.stat().st_size == 0
+    d = rec.to_dict()
+    with open(path, "a", newline="") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(COLUMNS)
+        w.writerow(["" if d[c] is None else d[c] for c in COLUMNS])
+    return path
+
+
+def read_track(path: Path) -> list[PositionRecord]:
+    """Read one track CSV."""
+    with open(path, newline="") as f:
+        return [PositionRecord.from_dict(row) for row in csv.DictReader(f)]
+
+
+def read_all(track_dir: Path, since: datetime | None = None) -> list[PositionRecord]:
+    """Every record in the day files, in file order, from ``since`` on when given."""
+    out: list[PositionRecord] = []
+    track_dir = Path(track_dir)
+    if not track_dir.is_dir():
+        return out
+    for p in sorted(track_dir.glob("????-??-??.csv")):
+        if since is not None and p.stem < iso_z(since)[:10]:
+            continue
+        out.extend(r for r in read_track(p) if since is None or r.time >= since)
+    return out
+
+
+def to_geojson(records: list[PositionRecord], max_points: int = 5000) -> dict:
+    """The track as a GeoJSON ``Feature``, decimated by a uniform stride beyond ``max_points``."""
+    if len(records) < 2:
+        return {
+            "type": "Feature",
+            "properties": {"count": len(records), "start": None, "end": None},
+            "geometry": {"type": "MultiLineString", "coordinates": []},
+        }
+    stride = max(1, -(-len(records) // max_points))
+    picked = records[::stride]
+    if picked[-1] is not records[-1]:
+        picked.append(records[-1])
+    props = {"count": len(records), "start": iso_z(records[0].time), "end": iso_z(records[-1].time)}
+    return {
+        "type": "Feature",
+        "properties": props,
+        "geometry": {"type": "LineString", "coordinates": [[r.lon, r.lat] for r in picked]},
+    }
+
+
+def to_netcdf(records: Iterable[PositionRecord], path: Path) -> None:
+    """Write the records as netCDF with ``time`` as the dimension."""
+    import numpy as np
+    import xarray as xr
+
+    recs = list(records)
+
+    def col(name):
+        values = [getattr(r, name) for r in recs]
+        return ("time", np.array([np.nan if v is None else v for v in values], dtype=float))
+
+    ds = xr.Dataset(
+        {
+            "lat": col("lat"),
+            "lon": col("lon"),
+            "sog_kn": col("sog_kn"),
+            "cog": col("cog"),
+            "heading": col("heading"),
+            "depth_m": col("depth_m"),
+            "source": ("time", np.array([r.source for r in recs], dtype=str)),
+        },
+        coords={"time": np.array([np.datetime64(r.time.replace(tzinfo=None), "us") for r in recs])},
+    )
+    ds["lat"].attrs = {"units": "degrees_north"}
+    ds["lon"].attrs = {"units": "degrees_east"}
+    ds["sog_kn"].attrs = {"long_name": "speed over ground", "units": "knots"}
+    ds["cog"].attrs = {"long_name": "course over ground", "units": "degrees true"}
+    ds["heading"].attrs = {"units": "degrees true"}
+    ds["depth_m"].attrs = {"long_name": "water depth", "units": "m", "positive": "down"}
+    ds.to_netcdf(path)

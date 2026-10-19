@@ -54,6 +54,12 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
     s.add_argument("--open", action="store_true", help="open the editor in the browser")
+
+    s = sub.add_parser("track", help="the ship position log")
+    tsub = s.add_subparsers(dest="track_command", required=True)
+    t = tsub.add_parser("export", help="write the position log as netCDF")
+    t.add_argument("dir", type=Path)
+    t.add_argument("out", type=Path)
     return p
 
 
@@ -163,7 +169,18 @@ def _cmd_serve(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_track(a: argparse.Namespace) -> int:
+    from modcruise.track import read_all, to_netcdf
+
+    Cruise.open(a.dir)
+    records = read_all(a.dir / "track")
+    to_netcdf(records, a.out)
+    print(f"wrote {len(records)} positions to {a.out}")
+    return 0
+
+
 _COMMANDS = {
+    "track": _cmd_track,
     "basemap": _cmd_basemap,
     "serve": _cmd_serve,
     "init": _cmd_init,

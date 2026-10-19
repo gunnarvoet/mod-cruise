@@ -25,6 +25,7 @@ dependencies = [
 dev = [
     "httpx>=0.28.1",
     "pytest",
+    "pytest-asyncio",
     "ruff",
 ]
 
@@ -37,3 +38,4 @@ modcruise = "modcruise.cli:main"
 
 [tool.pytest.ini_options]
 markers = ["slow: needs the real bathymetry grids on disk"]
+asyncio_mode = "auto"

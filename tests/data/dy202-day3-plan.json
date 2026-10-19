@@ -1,0 +1,12 @@
+{
+  "format_version": 1,
+  "meta": null,
+  "params": {},
+  "items": [
+    {"id": "funchal-out", "kind": "port", "name": "Funchal", "position": {"lat": 32.6431, "lon": -16.9142}, "depart": "2025-10-26T09:06:00Z"},
+    {"id": "s1-a1b2", "kind": "station", "name": "S1", "position": {"lat": 32.3990, "lon": -16.8918}, "work": [{"kind": "custom", "hours": 8.0, "label": "OBS work"}]},
+    {"id": "s2-c3d4", "kind": "station", "name": "S2", "position": {"lat": 32.4498, "lon": -16.9190}, "work": [{"kind": "custom", "hours": 3.0, "label": "OBS work"}]},
+    {"id": "funchal-in", "kind": "port", "name": "Funchal", "position": {"lat": 32.6431, "lon": -16.9142}}
+  ],
+  "anchor": null
+}
