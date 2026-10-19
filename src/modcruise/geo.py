@@ -1,0 +1,212 @@
+"""Geodesy and coordinate formatting.
+
+Distances are in nautical miles, angles in degrees. Points passed to the
+segment functions are ``(lat, lon)`` tuples.
+"""
+
+import math
+import re
+from typing import Literal
+
+EARTH_RADIUS_KM = 6371.0
+KM_PER_NM = 1.852
+NM_PER_DEG = 60.0
+
+CoordFormat = Literal["dm", "decimal"]
+
+
+def normalize_lon(lon: float) -> float:
+    """Wrap a longitude into ``[-180, 180)``.
+
+    Parameters
+    ----------
+    lon : float
+        Longitude in degrees, any range.
+
+    Returns
+    -------
+    float
+        Longitude in ``[-180, 180)``; ``180`` maps to ``-180``.
+    """
+    return ((lon + 180.0) % 360.0) - 180.0
+
+
+def distance_nm(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance between two points in nautical miles.
+
+    Uses the haversine formula with an Earth radius of 6371.0 km.
+
+    Parameters
+    ----------
+    lat1, lon1 : float
+        First point in degrees.
+    lat2, lon2 : float
+        Second point in degrees.
+
+    Returns
+    -------
+    float
+        Distance in nautical miles.
+
+    Examples
+    --------
+    >>> round(distance_nm(0, 0, 1, 0), 2)
+    60.04
+    """
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = phi2 - phi1
+    dlam = math.radians(lon2 - lon1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlam / 2) ** 2
+    km = 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
+    return km / KM_PER_NM
+
+
+def bearing_deg(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Initial great-circle bearing from the first point to the second.
+
+    Returns
+    -------
+    float
+        Bearing in degrees clockwise from north, in ``[0, 360)``.
+    """
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dlam = math.radians(lon2 - lon1)
+    x = math.sin(dlam) * math.cos(phi2)
+    y = math.cos(phi1) * math.sin(phi2) - math.sin(phi1) * math.cos(phi2) * math.cos(dlam)
+    return math.degrees(math.atan2(x, y)) % 360.0
+
+
+def _format_dm(value: float, pos: str, neg: str, deg_width: int) -> str:
+    hemi = pos if value >= 0 else neg
+    value = abs(value)
+    deg = int(value)
+    minutes = (value - deg) * 60.0
+    if round(minutes, 2) >= 60.0:
+        deg += 1
+        minutes = 0.0
+    return f"{deg:0{deg_width}d}° {minutes:05.2f}' {hemi}"
+
+
+def format_lat(lat: float, fmt: CoordFormat) -> str:
+    """Format a latitude as degrees and decimal minutes or decimal degrees.
+
+    Examples
+    --------
+    >>> format_lat(35.2067, "dm")
+    "35° 12.40' N"
+    >>> format_lat(35.2067, "decimal")
+    '35.2067'
+    """
+    if fmt == "decimal":
+        return f"{lat:.4f}"
+    return _format_dm(lat, "N", "S", 2)
+
+
+def format_lon(lon: float, fmt: CoordFormat) -> str:
+    """Format a longitude as degrees and decimal minutes or decimal degrees.
+
+    Degrees are zero-padded to three digits in the ``dm`` format.
+
+    Examples
+    --------
+    >>> format_lon(-28.6683, "dm")
+    "028° 40.10' W"
+    """
+    if fmt == "decimal":
+        return f"{lon:.4f}"
+    return _format_dm(lon, "E", "W", 3)
+
+
+_HEMI = {"N": 1, "S": -1, "E": 1, "W": -1}
+
+
+def parse_coord(text: str) -> float:
+    """Parse a coordinate string to decimal degrees.
+
+    Accepts decimal degrees (``"-28.6683"``), degrees and decimal minutes with
+    an optional hemisphere letter (``"35 12.4 N"``, ``"35°12.4'N"``,
+    ``"028 40.10 W"``), and decimal degrees with a hemisphere (``"28.5 S"``).
+
+    Raises
+    ------
+    ValueError
+        If the text is not a coordinate.
+    """
+    cleaned = re.sub(r"[°'′\"]", " ", text.strip().upper())
+    m = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*(\d+(?:\.\d+)?)?\s*([NSEW])?\s*", cleaned)
+    if m is None:
+        raise ValueError(f"not a coordinate: {text!r}")
+    deg = float(m.group(1))
+    minutes = float(m.group(2)) if m.group(2) is not None else 0.0
+    sign = -1.0 if deg < 0 else 1.0
+    value = abs(deg) + minutes / 60.0
+    if m.group(3) is not None:
+        sign = sign * _HEMI[m.group(3)]
+    return sign * value
+
+
+Point = tuple[float, float]
+
+
+def _flat(points: list[Point], lat0: float, lon0: float) -> list[tuple[float, float]]:
+    k = math.cos(math.radians(lat0)) * NM_PER_DEG
+    return [((lon - lon0) * k, (lat - lat0) * NM_PER_DEG) for lat, lon in points]
+
+
+def _point_segment_xy(p, a, b) -> float:
+    px, py = p
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    length2 = dx * dx + dy * dy
+    if length2 == 0.0:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length2))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def _segments_cross(a, b, c, d) -> bool:
+    def orient(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    o1, o2 = orient(a, b, c), orient(a, b, d)
+    o3, o4 = orient(c, d, a), orient(c, d, b)
+    return (o1 * o2 < 0) and (o3 * o4 < 0)
+
+
+def point_segment_distance_nm(p: Point, a: Point, b: Point) -> float:
+    """Distance from a point to a segment, in nautical miles.
+
+    Uses a local flat projection about the segment midpoint, adequate for
+    distances of tens of nautical miles.
+
+    Parameters
+    ----------
+    p, a, b : tuple of float
+        ``(lat, lon)`` of the point and the segment ends.
+    """
+    lat0 = (a[0] + b[0]) / 2
+    lon0 = (a[1] + b[1]) / 2
+    pp, aa, bb = _flat([p, a, b], lat0, lon0)
+    return _point_segment_xy(pp, aa, bb)
+
+
+def segment_segment_distance_nm(a: Point, b: Point, c: Point, d: Point) -> float:
+    """Distance between segments ``ab`` and ``cd``, zero when they cross.
+
+    Parameters
+    ----------
+    a, b, c, d : tuple of float
+        ``(lat, lon)`` of the segment ends.
+    """
+    lat0 = (a[0] + b[0]) / 2
+    lon0 = (a[1] + b[1]) / 2
+    aa, bb, cc, dd = _flat([a, b, c, d], lat0, lon0)
+    if _segments_cross(aa, bb, cc, dd):
+        return 0.0
+    return min(
+        _point_segment_xy(aa, cc, dd),
+        _point_segment_xy(bb, cc, dd),
+        _point_segment_xy(cc, aa, bb),
+        _point_segment_xy(dd, aa, bb),
+    )
