@@ -23,10 +23,12 @@ function marginText(result) {
 }
 
 // handlers: {center() -> [lat, lon], dropPreview(id) -> Promise<result>, restartFromNow(),
-//            toggleBudget(), openImport(), flash(id)}
-export function renderSchedule(container, state, result, handlers) {
+//            toggleBudget(), openImport(), flash(id), fillInferred()}
+// live: the live state (projection with per-row lateness and inferred times) or null on shore
+export function renderSchedule(container, state, result, handlers, live = null) {
   const plan = state.plan;
   const rowsById = new Map((result?.rows ?? []).map((r) => [r.item_id, r]));
+  const projById = new Map((live?.projection?.rows ?? []).map((r) => [r.item_id, r]));
   const violationsById = new Map();
   for (const v of result?.violations ?? []) {
     (violationsById.get(v.item_id) ?? violationsById.set(v.item_id, []).get(v.item_id)).push(v);
@@ -91,13 +93,15 @@ export function renderSchedule(container, state, result, handlers) {
       dropBtn.title = r.error ? r.error : `without ${item.name}: ends ${fmtTime(r.end)}${r.margin_hours != null ? `, margin ${r.margin_hours.toFixed(1)} h` : ""}`;
       dropBtn.textContent = r.error ? "?" : fmtTime(r.end).slice(6);
     } }, "−");
+    const proj = projById.get(item.id);
+    const late = proj && proj.delta_hours > 0.05 && !proj.frozen ? el("span", { class: "late", title: `projected ${fmtTime(proj.arrive)} from the ship position` }, ` +${fmtHours(proj.delta_hours)}`) : null;
     tr.append(
       el("td", {}, String(n++)),
       el("td", {}, item.name, warnings.length ? el("span", { class: "mark" }, hard ? " ✖" : " ⚠") : null),
       el("td", {}, kindSummary(item, plan.params), moonEl ? " " : "", moonEl),
       el("td", {}, row ? fmtHours(row.steam_hours) : ""),
       el("td", {}, row ? fmtHours(row.work_hours) : ""),
-      el("td", {}, row ? fmtTime(row.arrive) : ""),
+      el("td", {}, row ? fmtTime(row.arrive) : "", late),
       el("td", {}, dropBtn),
     );
     frag.append(tr);
@@ -145,6 +149,17 @@ export function renderSchedule(container, state, result, handlers) {
     el("button", { class: "tool", onclick: () => handlers.toggleBudget() }, "time budget"),
     el("button", { class: "tool", title: "set the current item's departure to now and recompute the rest", onclick: () => handlers.restartFromNow() }, "restart from now"),
   );
+  // inferred times from the position log that no editor has filled in yet
+  const inferred = live?.projection?.inferred ?? {};
+  const pending = plan.items.filter((it) => {
+    const inf = inferred[it.id];
+    return inf && ((inf.arrived && !it.actual?.arrived) || (inf.departed && !it.actual?.departed));
+  });
+  if (pending.length) {
+    actions.append(
+      el("button", { class: "tool inferred", title: `fill arrived and departed for ${pending.map((it) => it.name).join(", ")} from the position log`, onclick: () => handlers.fillInferred() }, `fill inferred times (${pending.length})`),
+    );
+  }
   foot.append(actions);
   foot.append(el("div", { class: "hint" }, "drag rows to reorder · click to select · shift-click extends"));
   frag.append(foot);

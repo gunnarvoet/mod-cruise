@@ -55,7 +55,23 @@ export function setupEditing(editor) {
       b.addEventListener("click", () => editor.setMode(name));
       toolbar.append(b);
     }
+    // the ship follow toggle lives here because the toolbar is rebuilt on every mode change
+    if (editor.live) {
+      const f = document.createElement("button");
+      f.textContent = "follow";
+      f.title = "keep the ship centered; off on any drag";
+      f.className = editor.live.follow ? "on follow" : "follow";
+      f.addEventListener("click", () => {
+        editor.live.setFollow(!editor.live.follow);
+        if (editor.live.follow && editor.live.record) map.easeTo({ center: [editor.live.record.lon, editor.live.record.lat] });
+        renderToolbar();
+      });
+      toolbar.append(f);
+    }
   }
+  map.on("dragstart", () => {
+    if (editor.live?.follow === false) toolbar.querySelector("button.follow")?.classList.remove("on");
+  });
 
   // select mode: clicks select, handled by the map's select event in app.js
   editor.registerMode("select", { label: "select", title: "click selects, shift-click extends, drag a selected item" });

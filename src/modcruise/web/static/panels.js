@@ -95,8 +95,10 @@ function datetimeField(value, onApply) {
   return input;
 }
 
-// handlers: {refetchDepth(item) -> Promise, placeAt(itemId, refId, distance, bearing), openProfile(), duplicate(id)}
-export function renderItemPanel(container, state, item, result, handlers) {
+// handlers: {refetchDepth(item) -> Promise, placeAt(itemId, refId, distance, bearing), openProfile(), duplicate(id),
+//            moveTo(id, lat, lon), now() -> ISO string from the server clock}
+// live: the live state (record, projection) or null on shore
+export function renderItemPanel(container, state, item, result, handlers, live = null) {
   if (!item) {
     container.replaceChildren(el("h4", {}, "Item"), el("div", { class: "hint" }, "click an item on the map or in the schedule"));
     return;
@@ -124,8 +126,11 @@ export function renderItemPanel(container, state, item, result, handlers) {
   if (item.position) {
     // a position edit goes through moveTo so stations and moorings get the grid depth
     const pos = item.position;
+    const rec = live?.record;
+    const shipBtn = el("button", { class: "mini", title: rec ? "place at the ship position" : "no ship position", onclick: () => handlers.moveTo(item.id, rec.lat, rec.lon) }, "ship");
+    if (!rec) shipBtn.disabled = true;
     t.append(
-      row("lat", coordField(pos.lat, true, (v) => handlers.moveTo(item.id, v, pos.lon))),
+      row("lat", coordField(pos.lat, true, (v) => handlers.moveTo(item.id, v, pos.lon)), " ", shipBtn),
       row("lon", coordField(pos.lon, false, (v) => handlers.moveTo(item.id, pos.lat, v))),
     );
   }
@@ -232,12 +237,18 @@ export function renderItemPanel(container, state, item, result, handlers) {
     }
   }
 
-  // actual times, for the editor at sea
+  // actual times, for the editor at sea: "now" from the server clock, and one-click fills
+  // of the times the live projection inferred from the position log
   if (item.kind !== "hazard") {
-    const now = () => new Date().toISOString().slice(0, 19) + "Z";
+    const now = handlers.now ?? (() => new Date().toISOString().slice(0, 19) + "Z");
+    const inf = live?.projection?.inferred?.[item.id] ?? null;
+    const fill = (field, value) =>
+      value && !item.actual?.[field]
+        ? el("button", { class: "mini inferred", title: `${field} ${value} inferred from the position log`, onclick: () => edit(`${field} inferred`, (it) => (it.actual[field] = value)) }, `use ${value.slice(11, 16)} (inferred)`)
+        : null;
     t.append(
-      row("arrived", datetimeField(item.actual?.arrived, (v) => edit("arrived", (it) => (it.actual.arrived = v))), " ", el("button", { class: "mini", onclick: () => edit("arrived now", (it) => (it.actual.arrived = now())) }, "now")),
-      row("departed", datetimeField(item.actual?.departed, (v) => edit("departed", (it) => (it.actual.departed = v))), " ", el("button", { class: "mini", onclick: () => edit("departed now", (it) => (it.actual.departed = now())) }, "now")),
+      row("arrived (UTC)", datetimeField(item.actual?.arrived, (v) => edit("arrived", (it) => (it.actual.arrived = v))), " ", el("button", { class: "mini", onclick: () => edit("arrived now", (it) => (it.actual.arrived = now())) }, "now"), " ", fill("arrived", inf?.arrived)),
+      row("departed (UTC)", datetimeField(item.actual?.departed, (v) => edit("departed", (it) => (it.actual.departed = v))), " ", el("button", { class: "mini", onclick: () => edit("departed now", (it) => (it.actual.departed = now())) }, "now"), " ", fill("departed", inf?.departed)),
     );
   }
   frag.append(t);

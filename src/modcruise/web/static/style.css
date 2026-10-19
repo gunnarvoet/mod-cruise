@@ -465,3 +465,9 @@ html[data-theme="light"] .budget .daylight {
 .late {
   color: var(--warn);
 }
+
+button.inferred,
+.tool.inferred {
+  border-color: var(--accent);
+  color: var(--accent);
+}

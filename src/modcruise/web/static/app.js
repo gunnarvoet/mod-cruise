@@ -10,6 +10,7 @@ import { destination } from "./geo.js";
 import { itemPositions, newItem } from "./items.js";
 import { renderBudget } from "./budget.js";
 import { openImportDialog } from "./importer.js";
+import { attachLive, createLiveState } from "./live.js";
 
 // Script errors land in the readout, so a broken page says why instead of staying dark.
 window.__errors = [];
@@ -34,6 +35,8 @@ const manifest = cruise.manifest ?? {
 };
 const handle = createMap($("map"), manifest, { editable: true });
 const state = createState({ storage: window.localStorage, cruiseId: cruise.config.cruise_id });
+// The live ship: position, projection, and the server clock for the "now" actions.
+const live = createLiveState({ staleAfterS: cruise.config.feed?.stale_after_s ?? 60 });
 window.mapHandle = handle;
 window.appState = state;
 
@@ -56,8 +59,8 @@ function selectedItem() {
 }
 
 function renderAll() {
-  renderSchedule($("schedule"), state, ui.result, scheduleHandlers);
-  renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers);
+  renderSchedule($("schedule"), state, ui.result, scheduleHandlers, live);
+  renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers, live);
   renderDiff($("diff-panel"), state.plan, ui.comparePlan, ui.compare);
   renderParams($("params-panel"), state, ui);
   if (ui.budgetOpen) renderBudget($("strip"), ui.result, { utc_offset_hours: cruise.config.utc_offset_hours, params: state.plan.params }, () => scheduleHandlers.toggleBudget());
@@ -182,8 +185,8 @@ state.on("readonly", () => banner(`Viewing v${ui.viewing} read-only. Edits are r
 
 state.on("change", (ev) => {
   if (ev.label === "select") {
-    renderSchedule($("schedule"), state, ui.result, scheduleHandlers);
-    renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers);
+    renderSchedule($("schedule"), state, ui.result, scheduleHandlers, live);
+    renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers, live);
     handle.setPlan(state.plan, ui.result, state.selection);
     return;
   }
@@ -201,7 +204,20 @@ const scheduleHandlers = {
     const current = rows.find((r) => !r.frozen && state.plan.items.find((i) => i.id === r.item_id)?.actual?.arrived) ?? rows.find((r) => !r.frozen);
     if (!current) return;
     state.apply("restart from now", (p) => {
-      p.anchor = { item_id: current.item_id, depart: new Date().toISOString().slice(0, 19) + "Z" };
+      p.anchor = { item_id: current.item_id, depart: live.nowIso() };
+    });
+  },
+  // Fill every empty actual time that the live projection inferred, in one undo step.
+  fillInferred() {
+    const inferred = live.projection?.inferred ?? {};
+    state.apply("fill inferred times", (p) => {
+      for (const it of p.items) {
+        const inf = inferred[it.id];
+        if (!inf) continue;
+        it.actual ??= { arrived: null, departed: null };
+        if (!it.actual.arrived && inf.arrived) it.actual.arrived = inf.arrived;
+        if (!it.actual.departed && inf.departed) it.actual.departed = inf.departed;
+      }
     });
   },
   toggleBudget() {
@@ -218,6 +234,7 @@ const scheduleHandlers = {
 
 const panelHandlers = {
   moveTo: (id, lat, lon) => moveItemTo(id, lat, lon),
+  now: () => live.nowIso(),
   async refetchDepth(item) {
     const pos = itemPositions(item)[0];
     const d = await api.depth(pos[0], pos[1]);
@@ -394,16 +411,27 @@ async function boot() {
   state.load(plan);
 }
 
-api.events(({ current_version }) => {
-  if (current_version !== cruise.current_version) {
-    refreshCruise().then(() => {
-      renderVersions($("versions-panel"), cruise, ui, versionHandlers);
-      if (!ui.viewing && current_version !== state.baseVersion) {
-        banner(`A newer version (v${current_version}) was saved on disk.`, 0, [["load it", () => loadCurrent()]]);
-      }
-    });
-  }
+api.events({
+  version({ current_version }) {
+    if (current_version !== cruise.current_version) {
+      refreshCruise().then(() => {
+        renderVersions($("versions-panel"), cruise, ui, versionHandlers);
+        if (!ui.viewing && current_version !== state.baseVersion) {
+          banner(`A newer version (v${current_version}) was saved on disk.`, 0, [["load it", () => loadCurrent()]]);
+        }
+      });
+    }
+  },
+  position: (ev) => live.applyPosition(ev),
+  projection(ev) {
+    live.applyProjection(ev);
+    renderSchedule($("schedule"), state, ui.result, scheduleHandlers, live);
+    renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers, live);
+  },
 });
+attachLive(handle, live, { banner: $("live-banner") });
+setInterval(() => live.tick(), 1000);
+api.live().then((snapshot) => live.applySnapshot(snapshot)).catch((e) => showError(`live: ${e.message}`));
 
 document.addEventListener("keydown", (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") {
@@ -443,8 +471,8 @@ handle.on("select", ({ id, extend }) => {
   else if (!extend) state.clearSelection();
 });
 
-export { state, handle, ui, cruise, api, recompute, renderAll, banner };
-window.editor = { state, handle, ui, cruise, api, renderAll, moveItemTo, flashRow, banner };
+export { state, handle, ui, cruise, api, live, recompute, renderAll, banner };
+window.editor = { state, handle, ui, cruise, api, live, renderAll, moveItemTo, flashRow, banner };
 
 await boot();
 const editing = await import("./editing.js").catch(() => null);
