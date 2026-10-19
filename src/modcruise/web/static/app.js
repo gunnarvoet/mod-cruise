@@ -11,7 +11,7 @@ import { itemPositions, newItem } from "./items.js";
 import { renderBudget } from "./budget.js";
 import { openImportDialog } from "./importer.js";
 import { attachLive, createLiveState, shouldDeferRender } from "./live.js";
-import { createGridLayers, renderGridRows } from "./gridlayers.js";
+import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
 
 // Script errors land in the readout, so a broken page says why instead of staying dark.
 window.__errors = [];
@@ -502,16 +502,12 @@ api.layers().then(applyGridListing).catch((e) => showError(`layers: ${e.message}
 
 // The value readout rides on the editor's readout line through editing.js.
 let gridReadoutSeq = 0;
-let gridReadoutAt = 0;
-handle.on("mousemove", (ev) => {
+const updateGridReadout = throttled((ev) => {
   const sel = grids.visibleSel();
   if (!sel) {
     window.editor?.setGridReadout?.("");
     return;
   }
-  const now = Date.now();
-  if (now - gridReadoutAt < 200) return;
-  gridReadoutAt = now;
   const seq = ++gridReadoutSeq;
   const { lat, lng } = ev.lngLat;
   api
@@ -520,7 +516,9 @@ handle.on("mousemove", (ev) => {
       if (seq === gridReadoutSeq) window.editor?.setGridReadout?.(grids.readout(values));
     })
     .catch(() => {});
-});
+}, 200);
+handle.on("mousemove", updateGridReadout);
+handle.on("mouseout", () => updateGridReadout.cancel());
 
 export { state, handle, ui, cruise, api, live, recompute, renderAll, banner, grids };
 window.editor = { state, handle, ui, cruise, api, live, renderAll, moveItemTo, flashRow, banner, grids };

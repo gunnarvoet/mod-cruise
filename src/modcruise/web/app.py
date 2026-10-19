@@ -392,6 +392,8 @@ def create_app(cruise_dir: Path) -> FastAPI:
 
     @app.get("/api/layers/{name}/{sel}/{z}/{x}/{y}.png")
     def layer_tile(name: str, sel: str, z: int, x: int, y: int):
+        if not (0 <= z <= 22 and 0 <= x < 2**z and 0 <= y < 2**z):
+            raise HTTPException(404, f"no tile {z}/{x}/{y}")
         png = registry.tile(name, sel, z, x, y)
         if png is None:
             raise HTTPException(404, f"no tile {name}/{sel}/{z}/{x}/{y}")

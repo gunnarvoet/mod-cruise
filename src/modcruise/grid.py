@@ -331,8 +331,11 @@ class GridFile:
             raise GridError(f"{name}: grid needs at least two rows and two columns")
         dlat = _step(lat_nodes, name, "latitude")
         lon_norm = np.array([geo.normalize_lon(v) for v in lon_raw])
-        lon_order = np.argsort(lon_norm)
-        lon_sorted = lon_norm[lon_order]
+        # sorted unique nodes with the index of each one's first occurrence, so a global
+        # file carrying both 0 and 360 keeps one column for that longitude
+        lon_sorted, lon_order = np.unique(lon_norm, return_index=True)
+        if lon_sorted.size < 2:
+            raise GridError(f"{name}: grid needs at least two rows and two columns")
         dlon = _step(lon_sorted, name, "longitude")
         if float(np.diff(lon_sorted).max()) > 3.0 * dlon:
             raise GridError(f"{name}: grid crosses the antimeridian")
@@ -387,7 +390,7 @@ class GridFile:
             dims=dims,
             bounds=bounds,
             nlat=int(lat_nodes.size),
-            nlon=int(lon_raw.size),
+            nlon=int(lon_sorted.size),
             dlat=dlat,
             dlon=dlon,
             maxzoom=max_zoom_for(dlat, lat_mid),

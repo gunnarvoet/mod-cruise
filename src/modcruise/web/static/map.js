@@ -586,7 +586,7 @@ export function createMap(container, manifest, options = {}) {
     // under the contours, plus a dashed footprint above them. null removes both. A
     // changed entry (new stamp) is removed and added again, since bounds and maxzoom
     // cannot be changed on a live source.
-    setGridLayer(name, entry) {
+    setGridLayer(name, entry, { before: beforeName = null } = {}) {
       const src = `grid-${name}`;
       const fp = `${src}-fp`;
       const apply = () => {
@@ -599,7 +599,9 @@ export function createMap(container, manifest, options = {}) {
         gridEntries[name] = entry;
         const sel = entry.dims?.length ? entry.dims.map((d) => d.default).join("-") : "0";
         const vis = gridVisible[src] === false ? "none" : "visible";
-        const before = map.getLayer("contours") ? "contours" : "isobath";
+        // below the next grid in list order when given, else at the top of the grids
+        const next = beforeName && map.getLayer(`grid-${beforeName}`) ? `grid-${beforeName}` : null;
+        const before = next ?? (map.getLayer("contours") ? "contours" : "isobath");
         map.addSource(src, { type: "raster", tiles: [gridTileUrl(name, sel, entry.stamp)], tileSize: 256, bounds: entry.bounds, maxzoom: entry.maxzoom });
         map.addLayer(
           {

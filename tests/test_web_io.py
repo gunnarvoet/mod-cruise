@@ -57,9 +57,13 @@ def test_scratch_layer_round_trip(client):
     }
     assert client.get("/api/layers").json()["layers"] == []
     assert client.put("/api/layers/scratch", json=fc).status_code == 200
-    assert client.get("/api/layers").json()["layers"] == [
-        {"name": "scratch", "kind": "features", "title": "Scratch"}
-    ]
+    [entry] = client.get("/api/layers").json()["layers"]
+    assert entry["stamp"]  # the manifest's modification time, so pages skip unchanged layers
+    assert {k: v for k, v in entry.items() if k != "stamp"} == {
+        "name": "scratch",
+        "kind": "features",
+        "title": "Scratch",
+    }
     assert client.get("/api/layers/scratch").json() == fc
     assert client.get("/api/layers/nope").status_code == 404
 

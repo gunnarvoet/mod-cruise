@@ -14,7 +14,8 @@ export function createGridLayers({ handle, storage = null } = {}) {
   function loadState() {
     try {
       const raw = storage?.getItem(KEY);
-      return raw ? JSON.parse(raw) : {};
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
     } catch (e) {
       return {};
     }
@@ -55,16 +56,18 @@ export function createGridLayers({ handle, storage = null } = {}) {
     folderState = listing.folder ?? { ok: true, last_scan: null };
     entries = grids;
     const keep = new Set();
-    for (const e of grids) {
-      if (e.status !== "ready") continue;
+    grids.forEach((e, i) => {
+      if (e.status !== "ready") return;
       keep.add(e.name);
       const st = ensure(e);
-      if (drawn[e.name] === e.stamp) continue;
+      if (drawn[e.name] === e.stamp) return;
       drawn[e.name] = e.stamp;
-      handle.setGridLayer(e.name, e);
+      // the next grid already on the map, so a refreshed layer keeps its place in the order
+      const next = grids.slice(i + 1).find((g) => g.status === "ready" && drawn[g.name] && g.name !== e.name);
+      handle.setLayerVisible(`grid-${e.name}`, st.on); // recorded before the layer exists
+      handle.setGridLayer(e.name, e, { before: next ? next.name : null });
       handle.setGridSelection(e.name, selText(e.name));
-      handle.setLayerVisible(`grid-${e.name}`, st.on);
-    }
+    });
     for (const name of Object.keys(drawn)) {
       if (!keep.has(name)) {
         delete drawn[name];
@@ -120,8 +123,14 @@ export function createGridLayers({ handle, storage = null } = {}) {
       .join(",");
   }
 
-  function formatValue(v) {
-    return String(Number(Number(v).toFixed(2)));
+  // Decimals from the layer's range: a 6 degree SST span reads to 0.01, a 0.5 m SSH span
+  // to 0.001. Without a span, two decimals. Trailing zeros are dropped.
+  function formatValue(v, span = null) {
+    let digits = 2;
+    if (span != null && Number.isFinite(span) && span > 0) {
+      digits = span >= 100 ? 0 : span >= 10 ? 1 : span >= 1 ? 2 : Math.min(6, Math.ceil(-Math.log10(span)) + 2);
+    }
+    return String(Number(Number(v).toFixed(digits)));
   }
 
   function readout(values) {
@@ -129,13 +138,46 @@ export function createGridLayers({ handle, storage = null } = {}) {
       .filter((e) => e.status === "ready" && ensure(e).on)
       .map((e) => {
         const v = values?.[e.name];
-        const text = v == null ? "–" : `${formatValue(v)}${e.unit ? ` ${e.unit}` : ""}`;
+        const text = v == null ? "–" : `${formatValue(v, e.vmax - e.vmin)}${e.unit ? ` ${e.unit}` : ""}`;
         return `${e.title ?? e.name} ${text}`;
       })
       .join(" · ");
   }
 
   return { apply, rows, toggle, step, selText, visibleSel, readout, formatValue, folder: () => folderState };
+}
+
+// Call `fn` at most once per `ms`, leading and trailing, with the latest arguments; the
+// trailing call keeps the readout right where the mouse stopped. `cancel()` drops a
+// pending trailing call. `now` and `schedule` are injectable for the tests.
+export function throttled(fn, ms, { now = Date.now, schedule = setTimeout, clear = clearTimeout } = {}) {
+  let last = -Infinity;
+  let pending = null;
+  let timer = null;
+  const fire = () => {
+    timer = null;
+    if (!pending) return;
+    const args = pending;
+    pending = null;
+    last = now();
+    fn(...args);
+  };
+  const wrapped = (...args) => {
+    const elapsed = now() - last;
+    if (elapsed >= ms) {
+      last = now();
+      fn(...args);
+      return;
+    }
+    pending = args;
+    if (timer == null) timer = schedule(fire, ms - elapsed);
+  };
+  wrapped.cancel = () => {
+    pending = null;
+    if (timer != null) clear(timer);
+    timer = null;
+  };
+  return wrapped;
 }
 
 // The rows of the Layers block, shared by the ship page and the editor. `doc` is the
@@ -175,7 +217,8 @@ export function renderGridRows(doc, container, grids, { onChange = () => {} } = 
       bar.style.background = `linear-gradient(90deg, ${r.stops.map(([f, c]) => `${c} ${Math.round(f * 100)}%`).join(", ")})`;
       body.append(bar);
       const ticks = el("div", "ticks");
-      ticks.append(el("span", null, grids.formatValue(r.vmin)), el("span", null, r.unit), el("span", null, grids.formatValue(r.vmax)));
+      const span = r.vmax - r.vmin;
+      ticks.append(el("span", null, grids.formatValue(r.vmin, span)), el("span", null, r.unit), el("span", null, grids.formatValue(r.vmax, span)));
       body.append(ticks);
       r.dims.forEach((d, i) => {
         const stepRow = el("div", "step");

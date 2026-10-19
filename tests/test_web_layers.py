@@ -38,6 +38,11 @@ def test_tile_and_bad_selection(grid_client):
     assert grid_client.get("/api/layers/bad/0/0/0/0.png").status_code == 404
 
 
+def test_tile_route_rejects_absurd_zoom(grid_client):
+    assert grid_client.get("/api/layers/sst/2/2000/0/0.png").status_code == 404
+    assert grid_client.get("/api/layers/sst/2/-1/0/0.png").status_code == 404
+
+
 def test_values(grid_client):
     r = grid_client.get(
         "/api/layers/value", params={"lat": 33.0, "lon": -17.0, "sel": "sst:2,mb:0,bad:0"}

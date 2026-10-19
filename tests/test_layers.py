@@ -31,7 +31,8 @@ def test_file_appears_settles_and_is_ready(tmp_path, sst_file):
     assert e["name"] == "sst" and e["kind"] == "grid" and e["status"] == "ready"
     assert e["title"] == "Sea surface temperature" and e["dims"][0]["default"] == 2
     assert e["footprint"]["type"] == "Polygon" and len(e["stops"]) == 32
-    assert (tmp_path / "cache" / "sst" / e["stamp"] / "grid.nc").is_file()
+    copy = r.entry("sst").copy_path
+    assert copy.is_file() and copy.parent == tmp_path / "cache" / "sst"
     assert events == []  # scan never publishes; poll_once does
     assert r.scan() is False  # nothing changed
 
@@ -64,7 +65,11 @@ def test_overwrite_prunes_and_delete_removes(tmp_path, sst_file, mb_file):
     os.utime(dst, ns=(1, 1))
     assert r.scan() is True and r.entry("g").stamp != old
     assert r.entry("g").file.info.var == "depth"
-    assert [p.name for p in (tmp_path / "cache" / "g").iterdir()] == [r.entry("g").stamp]
+    e = r.entry("g")  # the tiles directory of the new stamp and the new copy, nothing older
+    assert r.tile("g", "0", 5, 14, 12) is not None
+    assert sorted(p.name for p in (tmp_path / "cache" / "g").iterdir()) == sorted(
+        [e.stamp, e.copy_path.name]
+    )
     dst.unlink()
     assert r.scan() is True and r.entry("g") is None
     assert not (tmp_path / "cache" / "g").exists()
@@ -170,10 +175,109 @@ def test_bad_stem_never_touches_the_cache(tmp_path, sst_file):
     shutil.copyfile(sst_file, tmp_path / "layers" / "...nc")  # stem is ".."
     shutil.copyfile(sst_file, tmp_path / "layers" / "..nc")  # stem is "."
     assert r.scan() is True
-    assert (tmp_path / "cache" / "sst" / r.entry("sst").stamp / "grid.nc").is_file()
+    assert r.entry("sst").copy_path.is_file()
     assert r.tile("sst", "2", 5, 14, 12) is not None
     bad = [e for e in r.listing()["layers"] if e["name"] in ("..", ".")]
     assert len(bad) == 2 and all(e["status"] == "error" for e in bad)
+
+
+def test_preparing_is_visible_during_a_load(tmp_path, sst_file, monkeypatch):
+    import modcruise.layers as layers_mod
+
+    r, _ = _registry(tmp_path, lambda: 0.0, settle_s=0.0)
+    (tmp_path / "layers").mkdir()
+    shutil.copyfile(sst_file, tmp_path / "layers" / "s.nc")
+    seen = []
+    real_open = layers_mod.GridFile.open
+
+    def slow_open(*a, **k):
+        seen.append({e["name"]: e["status"] for e in r.listing()["layers"]})
+        return real_open(*a, **k)
+
+    monkeypatch.setattr(layers_mod.GridFile, "open", staticmethod(slow_open))
+    r.scan()
+    assert seen == [{"s": "preparing"}] and r.entry("s").status == "ready"
+
+
+def test_file_vanishing_between_listing_and_stat_is_skipped(tmp_path, sst_file, monkeypatch):
+    from pathlib import Path
+
+    r, _ = _registry(tmp_path, lambda: 0.0, settle_s=0.0)
+    (tmp_path / "layers").mkdir()
+    shutil.copyfile(sst_file, tmp_path / "layers" / "s.nc")
+    shutil.copyfile(sst_file, tmp_path / "layers" / "gone.nc")
+    real_stat = Path.stat
+    calls = {"n": 0}
+
+    def flaky_stat(self, *a, **k):
+        if self.name == "gone.nc":
+            calls["n"] += 1
+            if calls["n"] == 2:  # the first call is is_file(), the second the size stat
+                raise FileNotFoundError(self)
+        return real_stat(self, *a, **k)
+
+    monkeypatch.setattr(Path, "stat", flaky_stat)
+    assert r.scan() is True and r.folder_ok is True
+    assert [e["name"] for e in r.listing()["layers"]] == ["s"]
+
+
+def test_tile_temp_name_is_per_thread(tmp_path):
+    import threading
+
+    from modcruise.layers import _tile_tmp
+
+    names = [_tile_tmp(tmp_path / "3.png").name]  # this thread, then a worker alongside it
+    t = threading.Thread(target=lambda: names.append(_tile_tmp(tmp_path / "3.png").name))
+    t.start()
+    t.join()
+    assert len(set(names)) == 2 and all(n.endswith(".part") for n in names)
+
+
+def test_restart_reuses_the_copy_and_a_sidecar_edit_does_not_recopy(tmp_path, sst_file):
+    r, _ = _registry(tmp_path, lambda: 0.0, settle_s=0.0)
+    (tmp_path / "layers").mkdir()
+    shutil.copyfile(sst_file, tmp_path / "layers" / "s.nc")
+    r.scan()
+    copy = r.entry("s").copy_path
+    assert copy.is_file()
+    os.utime(copy, ns=(5, 5))
+    r2, _ = _registry(tmp_path, lambda: 0.0, settle_s=0.0)
+    r2.scan()
+    assert r2.entry("s").copy_path == copy and copy.stat().st_mtime_ns == 5
+    (tmp_path / "layers" / "s.toml").write_text('cmap = "Blues_r"\n')
+    old = r2.entry("s").stamp
+    assert r2.scan() is True and r2.entry("s").stamp != old
+    assert r2.entry("s").copy_path == copy and copy.stat().st_mtime_ns == 5
+    assert r2.tile("s", "2", 5, 14, 12) is not None
+
+
+def test_orphan_cache_dirs_are_pruned_on_scan(tmp_path, sst_file):
+    r, _ = _registry(tmp_path, lambda: 0.0, settle_s=0.0)
+    (tmp_path / "layers").mkdir()
+    shutil.copyfile(sst_file, tmp_path / "layers" / "s.nc")
+    (tmp_path / "cache" / "stale" / "1-2-none").mkdir(parents=True)
+    r.scan()
+    assert not (tmp_path / "cache" / "stale").exists()
+    assert (tmp_path / "cache" / "s").is_dir()
+
+
+def test_copy_false_opens_in_place(tmp_path, sst_file):
+    r = LayerRegistry(
+        tmp_path / "layers", tmp_path / "cache", LayersConfig(settle_s=0.0), copy=False
+    )
+    (tmp_path / "layers").mkdir()
+    shutil.copyfile(sst_file, tmp_path / "layers" / "s.nc")
+    r.scan(force=True)
+    assert r.entry("s").status == "ready" and not (tmp_path / "cache").exists()
+
+
+def test_features_entries_carry_a_stamp(tmp_path):
+    r, _ = _registry(tmp_path, lambda: 0.0, settle_s=0.0)
+    (tmp_path / "layers" / "cable").mkdir(parents=True)
+    (tmp_path / "layers" / "cable" / "manifest.toml").write_text('kind = "features"\n')
+    r.scan()
+    e = r.listing()["layers"][0]
+    assert e["kind"] == "features" and isinstance(e["stamp"], str) and e["stamp"]
 
 
 async def test_run_polls_and_publishes(tmp_path, sst_file):

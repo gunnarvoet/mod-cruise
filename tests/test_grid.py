@@ -169,6 +169,19 @@ def test_scalar_valid_range_is_ignored(tmp_path):
     assert GridFile.open(p, "r", GridSidecar()).slice(()).z[0, 0] == 1.0
 
 
+def test_repeated_wrap_column_is_dropped(tmp_path):
+    # global downloads often carry both 0 and 360; the duplicate column is dropped
+    lon = np.arange(0.0, 360.01, 10.0)  # 37 values, 360 repeats 0
+    lat = np.arange(-80.0, 81.0, 10.0)
+    z = np.tile(lon[None, :], (lat.size, 1))
+    p = tmp_path / "g.nc"
+    xr.Dataset({"v": (("lat", "lon"), z)}, coords={"lat": lat, "lon": lon}).to_netcdf(p)
+    g = GridFile.open(p, "g", GridSidecar())
+    assert g.info.nlon == 36 and g.info.bounds[0] == pytest.approx(-185.0)
+    w = g.slice(())
+    assert w.z.shape == (lat.size, 36) and w.lon[0] == -180 and w.z[0, 0] == 180.0
+
+
 def test_sidecar_range_order_is_an_error():
     with pytest.raises(ValidationError, match="vmin must be below vmax"):
         GridSidecar(vmin=5, vmax=5)

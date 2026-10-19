@@ -263,7 +263,8 @@ uv run modcruise layers JC2611                                        # the fold
 
 The first argument is a cruise directory or the layers folder itself. The helper checks the
 file with the same reader before it lands in the folder and raises in the notebook when it
-would be listed as an error. The server copies each settled file into `cache/layers/` and
-renders tiles from the copy, so overwriting a file in place is safe. A change is detected by
-file time and size: a rewrite with the same size in the same second is picked up on the next
-server start or `modcruise layers`.
+would be listed as an error. `modcruise layers` reads the files in place and copies nothing.
+The server copies each settled file into `cache/layers/` and renders tiles from the copy, so
+overwriting a file in place is safe. A restart or a sidecar edit reuses the copy. A change is
+detected by file time and size: a rewrite with the same size in the same second is picked up
+on the next server start or by `modcruise layers`.

@@ -5,7 +5,7 @@ import { api } from "./api.js";
 import { createMap } from "./map.js";
 import { attachLive, createLiveState, formatAge } from "./live.js";
 import { formatLat, formatLon } from "./geo.js";
-import { createGridLayers, renderGridRows } from "./gridlayers.js";
+import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
 
 window.__errors = [];
 window.__renders = 0;
@@ -72,6 +72,7 @@ try {
   // private window: grid choices last for this page only
 }
 const grids = createGridLayers({ handle, storage });
+const featureStamps = {}; // features layer name -> manifest stamp last fetched
 
 async function loadPlan() {
   plan = await api.getPlan();
@@ -88,6 +89,10 @@ async function loadLayers(listing) {
     if (l.kind !== "features") continue;
     names.add(l.name);
     if (!(l.name in layerState.features)) layerState.features[l.name] = true;
+    // a layers event fires on every grid change; refetch a features layer only when
+    // its manifest stamp moved
+    if (l.stamp && featureStamps[l.name] === l.stamp) continue;
+    featureStamps[l.name] = l.stamp;
     try {
       const fc = await api.getLayer(l.name);
       handle.setFeatureLayer(l.name, fc, { title: l.title ?? l.name });
@@ -100,6 +105,7 @@ async function loadLayers(listing) {
     if (!names.has(name)) {
       handle.setFeatureLayer(name, null);
       delete layerState.features[name];
+      delete featureStamps[name];
     }
   }
   renderToggles();
@@ -386,17 +392,13 @@ for (const ev of ["dragstart", "wheel"]) {
 // response wins, so a slow earlier answer never overwrites a newer one.
 
 let readoutSeq = 0;
-let readoutAt = 0;
-handle.on("mousemove", (ev) => {
+const updateReadout = throttled((ev) => {
   const el = $("grid-readout");
   const sel = grids.visibleSel();
   if (!sel) {
     el.hidden = true;
     return;
   }
-  const now = Date.now();
-  if (now - readoutAt < 200) return;
-  readoutAt = now;
   const seq = ++readoutSeq;
   const { lat, lng } = ev.lngLat;
   api
@@ -409,8 +411,10 @@ handle.on("mousemove", (ev) => {
       el.hidden = false;
     })
     .catch(() => {});
-});
+}, 200);
+handle.on("mousemove", updateReadout);
 handle.on("mouseout", () => {
+  updateReadout.cancel();
   readoutSeq += 1;
   $("grid-readout").hidden = true;
 });

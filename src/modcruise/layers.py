@@ -43,8 +43,10 @@ class GridEntry:
     error: str | None
     stamp: str
     dir: Path
-    """The cache directory of this stamp: the copied file and the rendered tiles."""
+    """The cache directory of this stamp, holding the rendered tiles."""
     file: GridFile | None
+    copy_path: Path | None = None
+    """The netCDF the entry was opened from: the cache copy, or the dropped file itself."""
 
 
 def entry_payload(e: GridEntry) -> dict:
@@ -116,6 +118,16 @@ def _iso(t: datetime | None) -> str | None:
     return None if t is None else t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _tile_tmp(p: Path) -> Path:
+    """A temporary name beside a tile, distinct per process and thread."""
+    return p.with_suffix(f".{os.getpid()}-{threading.get_ident()}.part")
+
+
+def _file_stamp(stamp: str) -> str:
+    """The file's own part of an entry stamp: ``mtime_ns-size`` without the sidecar part."""
+    return "-".join(stamp.split("-")[:2])
+
+
 class LayerRegistry:
     """Entries for the grid files in the layers folder, with their tiles and values.
 
@@ -126,6 +138,10 @@ class LayerRegistry:
         listing changed. `scan` never calls it.
     clock : callable
         Monotonic seconds, for the settle rule. Tests pass a fake.
+    copy : bool
+        Copy each settled file into the cache and open the copy (the server). With
+        ``False`` the dropped file is opened in place and nothing is written to the
+        cache, for a one-off listing from the shell.
     """
 
     def __init__(
@@ -135,12 +151,14 @@ class LayerRegistry:
         config: LayersConfig,
         publish: Callable[[str, dict], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
+        copy: bool = True,
     ) -> None:
         self.layers_dir = Path(layers_dir)
         self.cache_dir = Path(cache_dir)
         self.config = config
         self.publish = publish
         self.clock = clock
+        self.copy = copy
         self.folder_ok = True
         self.last_scan: datetime | None = None
         self.slices = SliceCache(config.cache_mb * 2**20)
@@ -157,15 +175,18 @@ class LayerRegistry:
         feats = []
         dirs: set[str] = set()
         for p in sorted(self.layers_dir.iterdir()):
-            if p.is_dir():
-                dirs.add(p.name)
-                m = p / "manifest.toml"
-                if m.is_file():
-                    feats.append((p.name, m.stat().st_mtime_ns))
-                continue
-            if not p.is_file() or p.suffix != ".nc":
-                continue
-            st = p.stat()
+            try:
+                if p.is_dir():
+                    dirs.add(p.name)
+                    m = p / "manifest.toml"
+                    if m.is_file():
+                        feats.append((p.name, m.stat().st_mtime_ns))
+                    continue
+                if not p.is_file() or p.suffix != ".nc":
+                    continue
+                st = p.stat()
+            except FileNotFoundError:
+                continue  # deleted between the listing and the stat: gone next pass
             sidecar = p.with_suffix(".toml")
             try:
                 sst = sidecar.stat()
@@ -174,6 +195,14 @@ class LayerRegistry:
                 side = "none"
             grids[p.stem] = (f"{st.st_mtime_ns}-{st.st_size}-{side}", p, sidecar)
         return grids, tuple(feats), dirs
+
+    def _prune_orphans(self, grids: dict) -> None:
+        """Cache directories of layers that are no longer in the folder."""
+        if not self.copy or not self.cache_dir.is_dir():
+            return
+        for d in self.cache_dir.iterdir():
+            if d.is_dir() and d.name not in grids and NAME_RE.match(d.name):
+                shutil.rmtree(d, ignore_errors=True)
 
     def scan(self, force: bool = False) -> bool:
         """One pass over the folder. Returns whether the listing changed.
@@ -197,8 +226,14 @@ class LayerRegistry:
         self.last_scan = datetime.now(UTC)
         if feats != self._feature_stamps:
             self._feature_stamps = feats
-            self._features = features_list(self.layers_dir)
+            stamps = dict(feats)
+            self._features = [
+                {**f, "stamp": str(stamps.get(f["name"], ""))}
+                for f in features_list(self.layers_dir)
+            ]
             changed = True
+        if not self._entries:
+            self._prune_orphans(grids)  # the first pass after a start
         # The scan works on a copy and assigns it at the end, so listing() and the
         # request threads iterate a dict that never changes size under them.
         entries = dict(self._entries)
@@ -220,11 +255,28 @@ class LayerRegistry:
                 self._seen[name] = seen
             if not force and now - seen[1] < self.config.settle_s:
                 continue
+            if entry is None:
+                # a new file shows as preparing while it is copied and opened
+                preparing = GridEntry(name, "preparing", None, stamp, self.cache_dir, None)
+                self._entries = {**entries, name: preparing}
             entries[name] = self._load(name, stamp, path, sidecar, shared=name in dirs)
             changed = True
         if changed:
             self._entries = entries
         return changed
+
+    def _source(self, name: str, stamp: str, path: Path) -> Path:
+        """The netCDF to open: the cache copy, made unless one of the right size exists."""
+        if not self.copy:
+            return path
+        copy = self.cache_dir / name / f"{_file_stamp(stamp)}.nc"
+        if copy.is_file() and copy.stat().st_size == path.stat().st_size:
+            return copy
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        part = copy.with_suffix(".nc.part")
+        shutil.copyfile(path, part)
+        os.replace(part, copy)
+        return copy
 
     def _load(self, name: str, stamp: str, path: Path, sidecar: Path, shared: bool) -> GridEntry:
         """Copy, open, and check one file; the entry that replaces the old one."""
@@ -239,22 +291,20 @@ class LayerRegistry:
             )
         else:
             try:
-                d.mkdir(parents=True, exist_ok=True)
-                part = d / "grid.nc.part"
-                shutil.copyfile(path, part)
-                os.replace(part, d / "grid.nc")
-                file = GridFile.open(
-                    d / "grid.nc", name, load_sidecar(sidecar), self.config.max_steps
-                )
-                entry = GridEntry(name, "ready", None, stamp, d, file)
+                src = self._source(name, stamp, path)
+                file = GridFile.open(src, name, load_sidecar(sidecar), self.config.max_steps)
+                entry = GridEntry(name, "ready", None, stamp, d, file, src)
             except Exception as e:  # noqa: BLE001 - one bad file never stops the scan
                 entry = GridEntry(name, "error", str(e), stamp, d, None)
         self.slices.drop((name,))
         parent = self.cache_dir / name
-        if parent.is_dir():
+        if self.copy and parent.is_dir():
+            keep_file = f"{_file_stamp(stamp)}.nc"
             for other in parent.iterdir():
                 if other.is_dir() and other.name != stamp:
                     shutil.rmtree(other, ignore_errors=True)
+                elif other.is_file() and other.name != keep_file:
+                    other.unlink(missing_ok=True)
         return entry
 
     def _remove(self, name: str) -> None:
@@ -317,7 +367,7 @@ class LayerRegistry:
         png = render_tile(window, z, x, y, info)
         try:
             p.parent.mkdir(parents=True, exist_ok=True)
-            tmp = p.with_suffix(f".{os.getpid()}.part")
+            tmp = _tile_tmp(p)
             tmp.write_bytes(png)
             os.replace(tmp, p)
         except OSError:

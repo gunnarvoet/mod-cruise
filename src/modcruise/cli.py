@@ -314,16 +314,15 @@ def _cmd_publish(a: argparse.Namespace) -> int:
 
 
 def _cmd_layers(a: argparse.Namespace) -> int:
-    import tempfile
-
     from modcruise.layers import LayerRegistry
     from modcruise.models import LayersConfig
     from modcruise.publish import layers_dir_for
 
-    with tempfile.TemporaryDirectory() as cache:
-        r = LayerRegistry(layers_dir_for(a.dest), Path(cache), LayersConfig())
-        r.scan(force=True)
-        listing = r.listing()
+    # opened in place: a listing from the shell copies nothing over the mount
+    folder = layers_dir_for(a.dest)
+    r = LayerRegistry(folder, folder, LayersConfig(), copy=False)
+    r.scan(force=True)
+    listing = r.listing()
     if not listing["folder"]["ok"]:
         print("layers folder unreachable")
         return 1
