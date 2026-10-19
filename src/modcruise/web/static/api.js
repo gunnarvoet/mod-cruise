@@ -60,10 +60,17 @@ export const api = {
   putScratch: (fc) => call("PUT", "/api/layers/scratch", fc),
   colormaps: () => call("GET", "/api/colormaps"),
   exportUrl: (fmt, coords) => `/api/export/${fmt}${q({ coords })}`,
-  // Server-sent events: `onVersion({current_version})` fires when the version on disk changes.
-  events(onVersion) {
+  live: () => call("GET", "/api/live"),
+  trackUrl: (since) => `/api/track${since ? q({ since }) : ""}`,
+  track: (since) => call("GET", `/api/track${since ? q({ since }) : ""}`),
+  // Server-sent events. `handlers` is {version, position, projection, layers}; each
+  // present handler gets the parsed event data. A bare function means {version: fn}.
+  events(handlers) {
+    const h = typeof handlers === "function" ? { version: handlers } : handlers ?? {};
     const es = new EventSource("/api/events");
-    es.addEventListener("version", (ev) => onVersion(JSON.parse(ev.data)));
+    for (const kind of ["version", "position", "projection", "layers"]) {
+      if (h[kind]) es.addEventListener(kind, (ev) => h[kind](JSON.parse(ev.data)));
+    }
     return es;
   },
 };

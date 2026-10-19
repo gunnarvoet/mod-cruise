@@ -87,6 +87,8 @@ export function createMap(container, manifest, options = {}) {
         points: { type: "geojson", data: EMPTY },
         scratch: { type: "geojson", data: EMPTY },
         preview: { type: "geojson", data: EMPTY },
+        track: { type: "geojson", data: EMPTY },
+        ship: { type: "geojson", data: EMPTY },
       },
       layers: [
         { id: "background", type: "background", paint: { "background-color": "#9ecae1" } },
@@ -161,6 +163,13 @@ export function createMap(container, manifest, options = {}) {
           type: "line",
           source: "route",
           paint: { "line-color": "#dddddd", "line-width": 1.5, "line-dasharray": [3, 3] },
+        },
+        {
+          id: "track",
+          type: "line",
+          source: "track",
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: { "line-color": "#ffd166", "line-width": 2 },
         },
         {
           id: "scratch-fill",
@@ -276,6 +285,25 @@ export function createMap(container, manifest, options = {}) {
           layout: { "text-field": ["get", "label"], "text-font": FONT, "text-size": 12, "text-offset": [0, -1.2], "text-allow-overlap": true },
           paint: { "text-color": "#ffd166", "text-halo-color": "#000000", "text-halo-width": 1.2 },
         },
+        {
+          id: "ship-icon",
+          type: "symbol",
+          source: "ship",
+          layout: {
+            "icon-image": ["get", "icon"],
+            "icon-rotate": ["get", "rotation"],
+            "icon-rotation-alignment": "map",
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
+        },
+        {
+          id: "ship-label",
+          type: "symbol",
+          source: "ship",
+          layout: { "text-field": ["get", "label"], "text-font": FONT, "text-size": 11, "text-offset": [0, 1.4], "text-anchor": "top", "text-allow-overlap": true },
+          paint: { "text-color": ["case", ["get", "stale"], "#ffd166", "#ffffff"], "text-halo-color": "#000000", "text-halo-width": 1.2 },
+        },
       ],
     },
     bounds: [
@@ -365,8 +393,39 @@ export function createMap(container, manifest, options = {}) {
     const s = map.getSource(source);
     if (s) s.setData(data);
   }
+  // Ship marker images: a filled white triangle, and a hollow amber one for a stale fix.
+  function shipImage(stale) {
+    const size = 48; // drawn at 2x and declared with pixelRatio 2
+    const c = document.createElement("canvas");
+    c.width = c.height = size;
+    const g = c.getContext("2d");
+    g.beginPath();
+    g.moveTo(size / 2, 3);
+    g.lineTo(size - 8, size - 6);
+    g.lineTo(size / 2, size - 14);
+    g.lineTo(8, size - 6);
+    g.closePath();
+    g.lineWidth = 4;
+    if (stale) {
+      g.strokeStyle = "#ffd166";
+      g.stroke();
+    } else {
+      g.fillStyle = "#ffffff";
+      g.fill();
+      g.strokeStyle = "#000000";
+      g.lineWidth = 2;
+      g.stroke();
+    }
+    return { data: g.getImageData(0, 0, size, size), options: { pixelRatio: 2 } };
+  }
   map.on("load", () => {
     styleReady = true;
+    for (const [name, stale] of [["ship", false], ["ship-stale", true]]) {
+      if (!map.hasImage(name)) {
+        const img = shipImage(stale);
+        map.addImage(name, img.data, img.options);
+      }
+    }
     for (const [source, data] of Object.entries(pending)) map.getSource(source)?.setData(data);
   });
 
@@ -508,6 +567,8 @@ export function createMap(container, manifest, options = {}) {
         labels: ["labels", "line-labels"],
         scratch: ["scratch-fill", "scratch-line", "scratch-points", "scratch-labels"],
         ghosts: ["ghost-lines", "ghost-points"],
+        track: ["track"],
+        ship: ["ship-icon", "ship-label"],
       };
       if (name === "contours") contoursVisible = visible;
       for (const id of groups[name] ?? [name]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v);
@@ -538,6 +599,48 @@ export function createMap(container, manifest, options = {}) {
     },
     setPreview(fc) {
       setData("preview", fc ?? EMPTY);
+    },
+    // The ship marker from a position record (null clears it). Heading-up arrow,
+    // course when the heading is missing, hollow amber while the fix is stale.
+    setShip(record, { stale = false } = {}) {
+      if (!record) {
+        setData("ship", EMPTY);
+        return;
+      }
+      const rotation = record.heading ?? record.cog ?? 0;
+      const parts = [];
+      if (record.sog_kn != null) parts.push(`${record.sog_kn.toFixed(1)} kn`);
+      if (record.heading != null) parts.push(`${Math.round(record.heading)}°`);
+      setData("ship", {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            properties: { rotation, label: parts.join(" "), icon: stale ? "ship-stale" : "ship", stale },
+            geometry: { type: "Point", coordinates: [record.lon, record.lat] },
+          },
+        ],
+      });
+    },
+    // The actual track as one GeoJSON LineString feature (null clears it).
+    setTrack(feature) {
+      setData("track", feature ? { type: "FeatureCollection", features: [feature] } : EMPTY);
+    },
+    // Frame the plan's items and the ship.
+    fitAll(plan, record) {
+      const pts = [];
+      for (const item of plan?.items ?? []) for (const [lat, lon] of itemPositions(item)) pts.push([lon, lat]);
+      if (record) pts.push([record.lon, record.lat]);
+      if (!pts.length) return;
+      const lons = pts.map((p) => p[0]);
+      const lats = pts.map((p) => p[1]);
+      map.fitBounds(
+        [
+          [Math.min(...lons), Math.min(...lats)],
+          [Math.max(...lons), Math.max(...lats)],
+        ],
+        { padding: 40, maxZoom: 12, duration: 600 },
+      );
     },
     on(event, fn) {
       if (event === "select") selectListeners.push(fn);

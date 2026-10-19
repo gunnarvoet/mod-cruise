@@ -1,0 +1,81 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { createLiveState } from "../../src/modcruise/web/static/live.js";
+
+const REC = { time: "2025-10-26T14:32:07Z", lat: 32, lon: -16, sog_kn: 9.8, cog: 284.5, heading: 285, depth_m: null, source: "underway:x.gps" };
+
+test("age and stale follow the server clock", () => {
+  let wall = 1_000_000;
+  const live = createLiveState({ staleAfterS: 60, wall: () => wall });
+  assert.equal(live.ageS(), null);
+  assert.equal(live.stale(), false);
+  live.applyPosition({ record: REC, received_at: "2025-10-26T14:32:10Z", age_s: 3, stale: false, now: "2025-10-26T14:32:10Z" });
+  assert.equal(live.ageS(), 3);
+  assert.equal(live.stale(), false);
+  wall += 70_000;
+  assert.equal(live.ageS(), 73);
+  assert.equal(live.stale(), true);
+  assert.equal(live.lastFixLabel(), "14:32:07 UTC (underway)");
+  assert.equal(live.nowIso(), "2025-10-26T14:33:20Z");
+  assert.equal(live.record.lat, 32);
+});
+
+test("snapshot seeds record, projection and clock", () => {
+  const live = createLiveState({ staleAfterS: 60, wall: () => 0 });
+  live.applySnapshot({
+    record: REC,
+    received_at: "2025-10-26T14:32:07Z",
+    age_s: 0,
+    stale: false,
+    now: "2025-10-26T14:32:07Z",
+    feed: { kind: "udp", label: "udp 0.0.0.0:10110" },
+    projection: { state: "transit", target_id: "s1", rows: [] },
+    current_version: 7,
+  });
+  assert.equal(live.projection.target_id, "s1");
+  assert.equal(live.feed.label, "udp 0.0.0.0:10110");
+  assert.equal(live.currentVersion, 7);
+  assert.equal(live.nowIso(), "2025-10-26T14:32:07Z");
+});
+
+test("stale event fires on transitions only", () => {
+  let wall = 0;
+  const live = createLiveState({ staleAfterS: 60, wall: () => wall });
+  const seen = [];
+  live.on("stale", (v) => seen.push(v));
+  live.applyPosition({ record: { ...REC, source: "udp:GGA" }, now: "2025-10-26T14:32:07Z" });
+  live.tick();
+  wall = 61_000;
+  live.tick();
+  live.tick();
+  live.applyPosition({ record: { ...REC, time: "2025-10-26T14:33:09Z", source: "udp:GGA" }, now: "2025-10-26T14:33:09Z" });
+  live.tick();
+  assert.deepEqual(seen, [true, false]);
+});
+
+test("follow turns off on a user move and back on request", () => {
+  const live = createLiveState({});
+  live.setFollow(true);
+  live.userMoved();
+  assert.equal(live.follow, false);
+  live.setFollow(true);
+  assert.equal(live.follow, true);
+});
+
+test("projection replaces and exposes rows, position listeners fire", () => {
+  const live = createLiveState({});
+  const got = [];
+  live.on("position", (r) => got.push(r.lat));
+  live.on("projection", (p) => got.push(p.state));
+  live.applyProjection({ now: "2025-10-26T14:32:07Z", current_version: 3, summary: { state: "transit", target_id: "s1", rows: [{ item_id: "s1", delta_hours: 1.5 }] } });
+  live.applyPosition({ record: REC, now: "2025-10-26T14:32:07Z" });
+  assert.equal(live.projection.rows[0].delta_hours, 1.5);
+  assert.equal(live.currentVersion, 3);
+  assert.deepEqual(got, ["transit", 32]);
+});
+
+test("wall clock before the first event", () => {
+  const live = createLiveState({ wall: () => Date.UTC(2026, 10, 15, 12, 0, 0) });
+  assert.equal(live.nowIso(), "2026-11-15T12:00:00Z");
+});
