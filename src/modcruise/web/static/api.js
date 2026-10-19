@@ -57,6 +57,7 @@ export const api = {
   importItems: (format, as, content) => call("POST", "/api/import", { format, as, content }),
   layers: () => call("GET", "/api/layers"),
   getLayer: (name) => call("GET", `/api/layers/${name}`),
+  layerValues: (lat, lon, sel) => call("GET", `/api/layers/value${q({ lat, lon, sel })}`),
   putScratch: (fc) => call("PUT", "/api/layers/scratch", fc),
   colormaps: () => call("GET", "/api/colormaps"),
   exportUrl: (fmt, coords) => `/api/export/${fmt}${q({ coords })}`,

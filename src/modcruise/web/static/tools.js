@@ -199,8 +199,8 @@ export function setupTools(editor) {
 
   state.scratch = EMPTY;
   async function loadScratch() {
-    const layers = await api.layers().catch(() => []);
-    if (layers.some((l) => l.name === "scratch")) {
+    const listing = await api.layers().catch(() => ({ layers: [] }));
+    if (listing.layers.some((l) => l.name === "scratch")) {
       state.scratch = await api.getLayer("scratch").catch(() => EMPTY);
       handle.setScratch(state.scratch);
     }

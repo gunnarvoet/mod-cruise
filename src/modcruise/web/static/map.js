@@ -330,6 +330,9 @@ export function createMap(container, manifest, options = {}) {
   const contourLayers = ["contours", "contour-labels"];
   let contoursVisible = true;
   const featureVisible = {}; // visibility of features layers by source name, kept across reloads
+  const gridVisible = {}; // the same for grid layers
+  const gridEntries = {}; // grid entries by name, for the stamp in the tile URL
+  const gridTileUrl = (name, sel, stamp) => `/api/layers/${name}/${sel}/{z}/{x}/{y}.png?v=${encodeURIComponent(stamp ?? "")}`;
 
   function addContours() {
     const url = demSource.contourProtocolUrl({
@@ -572,9 +575,61 @@ export function createMap(container, manifest, options = {}) {
         ship: ["ship-icon", "ship-label"],
       };
       if (name === "contours") contoursVisible = visible;
-      const ids = name.startsWith("feat-") ? [`${name}-fill`, `${name}-line`, `${name}-points`, `${name}-labels`] : (groups[name] ?? [name]);
+      let ids = groups[name] ?? [name];
+      if (name.startsWith("feat-")) ids = [`${name}-fill`, `${name}-line`, `${name}-points`, `${name}-labels`];
+      if (name.startsWith("grid-")) ids = [name, `${name}-fp`];
       if (name.startsWith("feat-")) featureVisible[name] = visible;
+      if (name.startsWith("grid-")) gridVisible[name] = visible;
       for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v);
+    },
+    // A grid layer from the layers folder: one raster source of server-rendered tiles
+    // under the contours, plus a dashed footprint above them. null removes both. A
+    // changed entry (new stamp) is removed and added again, since bounds and maxzoom
+    // cannot be changed on a live source.
+    setGridLayer(name, entry) {
+      const src = `grid-${name}`;
+      const fp = `${src}-fp`;
+      const apply = () => {
+        for (const id of [src, fp]) if (map.getLayer(id)) map.removeLayer(id);
+        for (const id of [src, fp]) if (map.getSource(id)) map.removeSource(id);
+        if (!entry) {
+          delete gridEntries[name];
+          return;
+        }
+        gridEntries[name] = entry;
+        const sel = entry.dims?.length ? entry.dims.map((d) => d.default).join("-") : "0";
+        const vis = gridVisible[src] === false ? "none" : "visible";
+        const before = map.getLayer("contours") ? "contours" : "isobath";
+        map.addSource(src, { type: "raster", tiles: [gridTileUrl(name, sel, entry.stamp)], tileSize: 256, bounds: entry.bounds, maxzoom: entry.maxzoom });
+        map.addLayer(
+          {
+            id: src,
+            type: "raster",
+            source: src,
+            layout: { visibility: vis },
+            paint: { "raster-opacity": entry.opacity ?? 0.7, "raster-resampling": entry.interp === "nearest" ? "nearest" : "linear" },
+          },
+          before,
+        );
+        const fpData = entry.footprint ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: entry.footprint }] } : EMPTY;
+        map.addSource(fp, { type: "geojson", data: fpData });
+        map.addLayer(
+          { id: fp, type: "line", source: fp, layout: { visibility: vis }, paint: { "line-color": "#dddddd", "line-width": 1, "line-dasharray": [3, 2], "line-opacity": 0.7 } },
+          "isobath",
+        );
+      };
+      if (styleReady) apply();
+      else map.once("load", apply);
+    },
+    // Point the grid layer's tiles at another slice (`sel` as in the tile URL).
+    setGridSelection(name, sel) {
+      const apply = () => {
+        const entry = gridEntries[name];
+        const source = map.getSource(`grid-${name}`);
+        if (entry && source) source.setTiles([gridTileUrl(name, sel, entry.stamp)]);
+      };
+      if (styleReady) apply();
+      else map.once("load", apply);
     },
     // A features layer from the layers directory, drawn as one source with fill, line,
     // point, and label layers created on first use. null removes it.
