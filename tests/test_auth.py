@@ -68,6 +68,15 @@ def test_ship_mode_requires_login_for_edit_and_saves(ship_client, ship_cruise_di
     assert ship_client.get("/edit", follow_redirects=False).status_code == 303
 
 
+def test_pages_are_revalidated_so_logout_takes_effect(ship_client, ship_cruise_dir):
+    # without Cache-Control the browser may serve /edit from cache after logout
+    Users(ship_cruise_dir / "users.toml").add("gunnar", "pw")
+    ship_client.post("/login", data={"name": "gunnar", "password": "pw"})
+    assert ship_client.get("/edit").headers["cache-control"] == "no-store"
+    assert ship_client.get("/").headers["cache-control"] == "no-cache"
+    assert ship_client.get("/static/app.js").headers["cache-control"] == "no-cache"
+
+
 def test_login_next_keeps_relative_paths_only(ship_client, ship_cruise_dir):
     Users(ship_cruise_dir / "users.toml").add("g", "pw")
     r = ship_client.post(

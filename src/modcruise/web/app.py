@@ -101,11 +101,22 @@ def _plan_dict(plan: Plan) -> dict:
     return plan.model_dump(mode="json")
 
 
-def _page(name: str) -> FileResponse:
+def _page(name: str, cache: str = "no-cache") -> FileResponse:
+    """A page from the static directory, revalidated on every load so a route's
+    login check runs and a new deploy shows up without a hard reload."""
     path = STATIC_DIR / name
     if not path.is_file():
         raise HTTPException(404, f"{name} not found")
-    return FileResponse(path)
+    return FileResponse(path, headers={"Cache-Control": cache})
+
+
+class _RevalidatedStatic(StaticFiles):
+    """Static files the browser revalidates on every load, so it never runs stale JS."""
+
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def _safe_next(value: str | None) -> str:
@@ -190,7 +201,8 @@ def create_app(cruise_dir: Path) -> FastAPI:
     def edit_page(request: Request):
         if current_user(request) is None:
             return RedirectResponse("/login?next=/edit", status_code=303)
-        return _page("index.html")
+        # no-store: after logout neither the cache nor the back button shows the editor
+        return _page("index.html", cache="no-store")
 
     @app.get("/login")
     def login_form(next: str = "/edit"):
@@ -491,7 +503,7 @@ def create_app(cruise_dir: Path) -> FastAPI:
 
         return EventSourceResponse(gen())
 
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", _RevalidatedStatic(directory=STATIC_DIR), name="static")
     basemap_dir = cruise.path / "basemap"
     if basemap_dir.is_dir():
         app.mount("/basemap", StaticFiles(directory=basemap_dir), name="basemap")
