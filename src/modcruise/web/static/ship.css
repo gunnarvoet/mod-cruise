@@ -43,6 +43,25 @@ html[data-layout="strip"] #status .foot {
   margin-top: 0;
 }
 
+/* Four columns do not fit a phone. The toggles block scrolls, so its grid minimum is
+   zero and it collapsed off screen, taking the layout chips with it. Two columns,
+   with the schedule and the toggles on full rows. */
+@media (max-width: 700px) {
+  html[data-layout="strip"] #status {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    max-height: 50vh;
+  }
+
+  html[data-layout="strip"] #status .block.then,
+  html[data-layout="strip"] #status .block.toggles {
+    grid-column: 1 / -1;
+  }
+
+  html[data-layout="strip"] #status .block.then {
+    overflow-x: auto;
+  }
+}
+
 #status .block h4 {
   margin: 0 0 4px;
 }
