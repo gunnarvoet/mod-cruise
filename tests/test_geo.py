@@ -47,6 +47,14 @@ def test_normalize_lon_maps_180_to_minus_180():
     assert geo.normalize_lon(180.0) == pytest.approx(-180.0)
 
 
+def test_normalize_lon_returns_in_range_values_unchanged():
+    # the modular form adds a 1e-15 tail to values that need no wrap, which
+    # then lands in every plan file as -16.935000000000002
+    assert geo.normalize_lon(-16.935) == -16.935
+    assert geo.normalize_lon(-16.9142) == -16.9142
+    assert geo.normalize_lon(0.0) == 0.0
+
+
 def test_format_lat_dm():
     assert geo.format_lat(35.2067, "dm") == "35° 12.40' N"
 

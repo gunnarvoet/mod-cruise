@@ -27,8 +27,11 @@ def normalize_lon(lon: float) -> float:
     Returns
     -------
     float
-        Longitude in ``[-180, 180)``; ``180`` maps to ``-180``.
+        Longitude in ``[-180, 180)``; ``180`` maps to ``-180``. A value already
+        in range is returned as is, so it keeps its exact decimal.
     """
+    if -180.0 <= lon < 180.0:
+        return lon
     return ((lon + 180.0) % 360.0) - 180.0
 
 
