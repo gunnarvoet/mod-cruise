@@ -1,7 +1,7 @@
 // The left column: the ordered schedule with computed times, add buttons, and
 // the plan-level actions.
 
-import { fmtHours, fmtTime, kindSummary, newItem, nextName, KIND_PREFIX } from "./items.js";
+import { fmtHours, fmtTime, kindSummary, moonTitle, newItem, nextName, KIND_PREFIX } from "./items.js";
 
 const el = (tag, attrs = {}, ...children) => {
   const node = document.createElement(tag);
@@ -86,7 +86,7 @@ export function renderSchedule(container, state, result, handlers, live = null) 
       });
     });
     const moon = result?.moon?.by_item?.[item.id];
-    const moonEl = moon ? el("span", { class: "moon", title: `${moon.since_syzygy.toFixed(1)} d since new or full moon; spring tide lags syzygy by a day or two depending on place` }, moon.glyph) : null;
+    const moonEl = moon ? el("span", { class: "moon", title: moonTitle(moon) }, moon.glyph) : null;
     const dropBtn = el("button", { class: "mini", title: "end time without this item", onclick: async (ev) => {
       ev.stopPropagation();
       const r = await handlers.dropPreview(item.id);

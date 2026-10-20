@@ -1,6 +1,8 @@
 // The time budget strip: hour sums by category and one bar per UTC day with
 // the items as blocks, the daylight window shaded, and the moon glyph.
 
+import { moonTitle } from "./items.js";
+
 const KIND_COLOR = {
   port: "#8a8a8a",
   waypoint: "#aaaaaa",
@@ -71,7 +73,7 @@ export function renderBudget(container, result, config, onClose) {
     const date = new Date(day).toISOString().slice(0, 10);
     const moon = moonByDay.get(date);
     const label = el("div", { class: "day-label" }, date.slice(5), " ", new Date(day).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }));
-    if (moon) label.append(" ", el("span", { class: "moon", title: `${moon.since_syzygy.toFixed(1)} d since new or full moon. Spring tide lags syzygy by a day or two depending on place.` }, moon.glyph));
+    if (moon) label.append(" ", el("span", { class: "moon", title: moonTitle(moon) }, moon.glyph));
     const bar = el("div", { class: "bar" });
     for (const [a, c] of bands) bar.append(el("div", { class: "daylight", style: `left:${(a * 100).toFixed(2)}%;width:${((c - a) * 100).toFixed(2)}%` }));
     for (const r of rows) {

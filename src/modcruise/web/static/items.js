@@ -30,6 +30,21 @@ export function fmtTime(iso) {
   return iso ? `${iso.slice(5, 10)} ${iso.slice(11, 16)}` : "";
 }
 
+// Moon tooltip from the server's phase on astral's 0 to 28 scale (0 new, 7 first
+// quarter, 14 full, 21 last): the last and next principal phase, and whether the
+// forcing is nearer springs or neaps. The tide itself lags by a day or two.
+const MOON_DAYS = 29.530589 / 28;
+const MOON_PHASES = ["new moon", "first quarter", "full moon", "last quarter"];
+
+export function moonTitle(moon) {
+  const k = Math.floor(moon.phase / 7) % 4;
+  const since = (moon.phase - 7 * k) * MOON_DAYS;
+  const until = (7 * (k + 1) - moon.phase) * MOON_DAYS;
+  const nearest = since <= until ? k : k + 1;
+  const tide = nearest % 2 === 0 ? "springs" : "neaps";
+  return `${since.toFixed(1)} d after ${MOON_PHASES[k]}, ${until.toFixed(1)} d before ${MOON_PHASES[(k + 1) % 4]}: nearer ${tide}. The tide lags the moon by a day or two, depending on place.`;
+}
+
 export function kindSummary(item, params) {
   switch (item.kind) {
     case "port":
