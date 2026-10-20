@@ -157,7 +157,7 @@ table.rows td.inf {
 }
 
 .foot a {
-  color: #7aa7d9;
+  color: var(--link);
 }
 
 .map-tools {

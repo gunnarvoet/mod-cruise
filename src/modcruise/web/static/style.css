@@ -10,6 +10,13 @@
   --ok: #7bd88f;
   --input-bg: #222;
   --input-border: #444;
+  --dim: #666;
+  --link: #7aa7d9;
+  /* boxes floating over the map; the map keeps its colors in both themes */
+  --overlay-bg: rgba(0, 0, 0, 0.7);
+  --overlay-fg: #ddd;
+  --live-bg: #3a2a00;
+  --live-fg: #ffd166;
   --mono: ui-monospace, Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -23,6 +30,12 @@ html[data-theme="light"] {
   --accent: #b8860b;
   --input-bg: #fff;
   --input-border: #bbb;
+  --dim: #999;
+  --link: #2a62a8;
+  --overlay-bg: rgba(255, 255, 255, 0.85);
+  --overlay-fg: #1a1a1a;
+  --live-bg: #fff1b8;
+  --live-fg: #6b4e00;
 }
 
 html,
@@ -181,7 +194,7 @@ table.sched tr.opt td {
 }
 
 table.sched tr.done td {
-  color: #666;
+  color: var(--dim);
   text-decoration: line-through;
 }
 
@@ -299,8 +312,8 @@ table.fields td.group {
   position: absolute;
   left: 8px;
   bottom: 8px;
-  background: rgba(0, 0, 0, 0.65);
-  color: #eee;
+  background: var(--overlay-bg);
+  color: var(--overlay-fg);
   font-family: var(--mono);
   font-size: 11px;
   padding: 4px 8px;
@@ -323,8 +336,8 @@ table.fields td.group {
 }
 
 .layers {
-  background: rgba(0, 0, 0, 0.7);
-  color: #ddd;
+  background: var(--overlay-bg);
+  color: var(--overlay-fg);
   font-size: 11px;
   padding: 6px 8px;
   border-radius: 3px;
@@ -333,8 +346,8 @@ table.fields td.group {
 }
 
 .grid-block {
-  background: rgba(0, 0, 0, 0.7);
-  color: #ddd;
+  background: var(--overlay-bg);
+  color: var(--overlay-fg);
   font-size: 11px;
   padding: 4px;
   border-radius: 3px;
@@ -362,10 +375,10 @@ table.fields td.group {
 }
 
 .toolbar button {
-  border: 1px solid #666;
+  border: 1px solid var(--input-border);
   border-radius: 3px;
-  background: rgba(0, 0, 0, 0.7);
-  color: #ccc;
+  background: var(--overlay-bg);
+  color: var(--overlay-fg);
   font-size: 11px;
   padding: 2px 7px;
   cursor: pointer;
@@ -414,6 +427,11 @@ table.fields td.group {
   border: 0;
 }
 
+/* display: flex above would otherwise beat the hidden attribute */
+.banner[hidden] {
+  display: none;
+}
+
 .dialog {
   position: fixed;
   top: 60px;
@@ -438,6 +456,34 @@ table.fields td.group {
   width: 100%;
   height: 200px;
   display: block;
+}
+
+.profile .axis {
+  stroke: var(--muted);
+}
+
+.profile .gridline {
+  stroke: var(--line);
+  stroke-dasharray: 2 3;
+}
+
+.profile text {
+  fill: var(--muted);
+}
+
+.profile .bottom {
+  fill: none;
+  stroke: var(--link);
+  stroke-width: 2;
+}
+
+.profile .change {
+  stroke: var(--accent);
+  stroke-dasharray: 3 3;
+}
+
+.profile text.change {
+  fill: var(--accent);
 }
 
 .budget .bar {
@@ -501,8 +547,8 @@ html[data-theme="light"] .budget .daylight {
   right: 0;
   z-index: 6;
   padding: 6px 12px;
-  background: #3a2a00;
-  color: var(--accent);
+  background: var(--live-bg);
+  color: var(--live-fg);
   font-family: var(--mono);
   font-size: 13px;
   text-align: center;

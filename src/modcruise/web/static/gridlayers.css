@@ -99,8 +99,8 @@
 .grid-readout {
   position: absolute;
   z-index: 5;
-  background: rgba(0, 0, 0, 0.75);
-  color: #eee;
+  background: var(--overlay-bg);
+  color: var(--overlay-fg);
   font-family: var(--mono);
   font-size: 11px;
   padding: 3px 6px;

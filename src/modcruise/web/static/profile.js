@@ -42,24 +42,24 @@ export function renderProfile(container, rows, title = "Bottom profile") {
   const x = (d) => m.l + ((W - m.l - m.r) * d) / total;
   const y = (v) => m.t + ((H - m.t - m.b) * (v - dmin)) / (dmax - dmin);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "profile-svg" });
-  // axes
-  svg.append(svgEl("line", { x1: m.l, y1: m.t, x2: m.l, y2: H - m.b, stroke: "#666" }));
-  svg.append(svgEl("line", { x1: m.l, y1: H - m.b, x2: W - m.r, y2: H - m.b, stroke: "#666" }));
+  // axes; the colors come from the .profile rules in style.css so they follow the theme
+  svg.append(svgEl("line", { x1: m.l, y1: m.t, x2: m.l, y2: H - m.b, class: "axis" }));
+  svg.append(svgEl("line", { x1: m.l, y1: H - m.b, x2: W - m.r, y2: H - m.b, class: "axis" }));
   for (const v of niceTicks(dmin, dmax, 4)) {
-    const t = svgEl("text", { x: m.l - 4, y: y(v) + 4, "text-anchor": "end", "font-size": 10, fill: "#999" });
+    const t = svgEl("text", { x: m.l - 4, y: y(v) + 4, "text-anchor": "end", "font-size": 10 });
     t.textContent = `${Math.round(v)} m`;
     svg.append(t);
-    svg.append(svgEl("line", { x1: m.l, y1: y(v), x2: W - m.r, y2: y(v), stroke: "#333", "stroke-dasharray": "2 3" }));
+    svg.append(svgEl("line", { x1: m.l, y1: y(v), x2: W - m.r, y2: y(v), class: "gridline" }));
   }
   for (const dd of niceTicks(0, total, 6)) {
-    const t = svgEl("text", { x: x(dd), y: H - m.b + 14, "text-anchor": "middle", "font-size": 10, fill: "#999" });
+    const t = svgEl("text", { x: x(dd), y: H - m.b + 14, "text-anchor": "middle", "font-size": 10 });
     t.textContent = `${dd.toFixed(1)} nm`;
     svg.append(t);
   }
   // the bottom, broken where no grid answers
   let pts = [];
   const flush = () => {
-    if (pts.length > 1) svg.append(svgEl("polyline", { points: pts.join(" "), fill: "none", stroke: "#9ecae1", "stroke-width": 2 }));
+    if (pts.length > 1) svg.append(svgEl("polyline", { points: pts.join(" "), class: "bottom" }));
     pts = [];
   };
   rows.forEach((r, k) => {
@@ -72,13 +72,13 @@ export function renderProfile(container, rows, title = "Bottom profile") {
   rows.forEach((r, k) => {
     if (k > 0 && r.grid !== rows[k - 1].grid) {
       nlab++;
-      svg.append(svgEl("line", { x1: x(dist[k]), y1: m.t, x2: x(dist[k]), y2: H - m.b, stroke: "#ffd166", "stroke-dasharray": "3 3" }));
-      const t = svgEl("text", { x: x(dist[k]) + 3, y: m.t + 10 + (nlab % 2) * 11, "font-size": 10, fill: "#ffd166" });
+      svg.append(svgEl("line", { x1: x(dist[k]), y1: m.t, x2: x(dist[k]), y2: H - m.b, class: "change" }));
+      const t = svgEl("text", { x: x(dist[k]) + 3, y: m.t + 10 + (nlab % 2) * 11, "font-size": 10, class: "change" });
       t.textContent = r.grid ?? "no grid";
       svg.append(t);
     }
   });
-  const first = svgEl("text", { x: m.l + 3, y: m.t + 10, "font-size": 10, fill: "#ffd166" });
+  const first = svgEl("text", { x: m.l + 3, y: m.t + 10, "font-size": 10, class: "change" });
   first.textContent = rows[0].grid ?? "no grid";
   svg.append(first);
   const wrap = document.createElement("div");
