@@ -2,6 +2,11 @@
 
 Date: 2026-10-19
 Status: implemented 2026-10-19 on branch feature/shore-editor
+Issue #2 (2026-10-20): the schedule column and the panels column of the editor and the status
+column of the ship page are resizable by a drag handle on the map's edge, the width remembered
+per viewer in the browser (`columns.js`). Defaults fit the schedule and "Then" tables with
+names as long as `MADEIRA_2500m_W mooring deploy`; a column is capped at a share of the
+viewport so a phone keeps its map.
 Builds on: `docs/specs/2026-10-19-cruise-tool-design.md` (approved) and the `modcruise` library
 core on `main`.
 

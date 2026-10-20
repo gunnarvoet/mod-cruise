@@ -12,6 +12,7 @@ import { renderBudget } from "./budget.js";
 import { openImportDialog } from "./importer.js";
 import { attachLive, createLiveState, shouldDeferRender } from "./live.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
+import { installColumns } from "./columns.js";
 
 // Script errors land in the readout, so a broken page says why instead of staying dark.
 window.__errors = [];
@@ -42,6 +43,17 @@ const live = createLiveState({
   logIntervalS: cruise.config.feed?.log_interval_s ?? 10,
 });
 window.mapHandle = handle;
+installColumns({
+  doc: document,
+  grid: $("app"),
+  mapEl: $("map"),
+  map: handle.map,
+  storage: window.localStorage,
+  specs: [
+    { name: "schedule", side: "left", width: 550 },
+    { name: "panels", side: "right", width: 340 },
+  ],
+});
 window.appState = state;
 
 const ui = {

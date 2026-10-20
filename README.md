@@ -145,7 +145,9 @@ Keys in the editor:
 
 Measure, transect, scratch drawings, and the bottom profile are modes on the map toolbar. The
 time budget and the import dialog open from the schedule footer. Exports, the plan of the day,
-and the map snapshot are under the plan version in the right column.
+and the map snapshot are under the plan version in the right column. The side columns of both
+pages are resized by dragging the map's edge next to them, and the width is remembered per
+browser.
 
 ## Ship mode
 

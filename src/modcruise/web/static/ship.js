@@ -6,6 +6,7 @@ import { createMap } from "./map.js";
 import { attachLive, createLiveState, formatAge } from "./live.js";
 import { formatLat, formatLon } from "./geo.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
+import { installColumns } from "./columns.js";
 
 window.__errors = [];
 window.__renders = 0;
@@ -49,6 +50,14 @@ const manifest = cruise.manifest ?? {
   colormap: "Blues_r",
 };
 const handle = createMap($("map"), manifest, { editable: false });
+installColumns({
+  doc: document,
+  grid: $("ship"),
+  mapEl: $("map"),
+  map: handle.map,
+  storage: window.localStorage,
+  specs: [{ name: "status", side: "right", width: 470 }],
+});
 const live = createLiveState({
   staleAfterS: cruise.config.feed?.stale_after_s ?? 60,
   logIntervalS: cruise.config.feed?.log_interval_s ?? 10,

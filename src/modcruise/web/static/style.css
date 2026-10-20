@@ -37,9 +37,35 @@ body {
 
 #app {
   display: grid;
-  grid-template-columns: 340px 1fr 300px;
+  /* the side columns are resizable; columns.js sets the variables from the viewer's choice */
+  grid-template-columns: min(var(--col-schedule, 550px), 40vw) 1fr min(var(--col-panels, 340px), 40vw);
   grid-template-rows: 1fr auto;
   height: 100%;
+}
+
+/* Drag handles on the map's edges, next to the side columns. */
+.col-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.col-handle.left {
+  left: 0;
+}
+
+.col-handle.right {
+  right: 0;
+}
+
+.col-handle:hover,
+.col-handle:active {
+  background: var(--accent, #e0b64a);
+  opacity: 0.5;
 }
 
 #schedule,

@@ -3,13 +3,18 @@
 #ship {
   display: grid;
   height: 100%;
-  grid-template-columns: 1fr 300px;
+  /* the status column is resizable; columns.js sets the variable from the viewer's choice */
+  grid-template-columns: 1fr min(var(--col-status, 470px), 60vw);
   grid-template-rows: 1fr;
 }
 
 html[data-layout="strip"] #ship {
   grid-template-columns: 1fr;
   grid-template-rows: 1fr auto;
+}
+
+html[data-layout="strip"] .col-handle {
+  display: none;
 }
 
 #ship #map {
