@@ -227,6 +227,7 @@ export function createMap(container, manifest, options = {}) {
           id: "points",
           type: "circle",
           source: "points",
+          layout: { "circle-sort-key": ["case", ["get", "selected"], 1, 0] },
           paint: {
             "circle-radius": ["case", ["get", "selected"], 8, ["==", ["get", "kind"], "port"], 6, 5],
             "circle-color": ["case", ["get", "done"], "#555555", ["==", ["get", "kind"], "port"], "#dddddd", "rgba(0,0,0,0.3)"],
@@ -241,10 +242,11 @@ export function createMap(container, manifest, options = {}) {
           layout: {
             "text-field": ["get", "label"],
             "text-font": FONT,
-            "text-size": 12,
+            "text-size": ["case", ["get", "selected"], 15, 12],
             "text-offset": [0.9, 0],
             "text-anchor": "left",
             "text-allow-overlap": true,
+            "symbol-sort-key": ["case", ["get", "selected"], 1, 0],
           },
           paint: {
             "text-color": ["case", ["get", "selected"], "#ffd166", ["get", "done"], "#999999", "#ffffff"],
@@ -256,8 +258,8 @@ export function createMap(container, manifest, options = {}) {
           type: "symbol",
           source: "lines",
           filter: ["==", ["geometry-type"], "LineString"],
-          layout: { "symbol-placement": "line-center", "text-field": ["get", "label"], "text-font": FONT, "text-size": 12, "text-offset": [0, -1] },
-          paint: { "text-color": "#ffffff", ...HALO },
+          layout: { "symbol-placement": "line-center", "text-field": ["get", "label"], "text-font": FONT, "text-size": ["case", ["get", "selected"], 15, 12], "text-offset": [0, -1] },
+          paint: { "text-color": ["case", ["get", "selected"], "#ffd166", "#ffffff"], ...HALO },
         },
         {
           id: "preview-line",
