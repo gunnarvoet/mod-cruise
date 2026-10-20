@@ -18,6 +18,7 @@ function fakeHandle() {
     setGridLayer: (...a) => calls.push(["layer", ...a]),
     setGridSelection: (...a) => calls.push(["sel", ...a]),
     setLayerVisible: (...a) => calls.push(["vis", ...a]),
+    moveGridLayer: (...a) => calls.push(["move", ...a]),
   };
 }
 function memStorage(init = {}) {
@@ -109,11 +110,12 @@ test("rows carry the three statuses", () => {
     ],
     folder: { ok: true },
   });
+  // top first: the last listed is on top
   const rows = g.rows();
-  assert.deepEqual(rows.map((r) => [r.name, r.status]), [["sst", "ready"], ["p", "preparing"], ["e", "error"]]);
-  assert.equal(rows[2].error, "no latitude");
-  assert.deepEqual(rows[0].dims, [{ name: "time", label: "d3", k: 3, n: 3 }]);
-  assert.equal(rows[0].on, true);
+  assert.deepEqual(rows.map((r) => [r.name, r.status]), [["e", "error"], ["p", "preparing"], ["sst", "ready"]]);
+  assert.equal(rows[0].error, "no latitude");
+  assert.deepEqual(rows[2].dims, [{ name: "time", label: "d3", k: 3, n: 3 }]);
+  assert.equal(rows[2].on, true);
   assert.equal(g.folder().ok, true);
 });
 
@@ -142,8 +144,75 @@ test("step wraps, toggle hides, and state is remembered", () => {
 test("visibleSel and readout", () => {
   const g = createGridLayers({ handle: fakeHandle() });
   g.apply({ layers: [SST, MB], folder: { ok: true } });
-  assert.equal(g.visibleSel(), "sst:2,mb:0");
-  assert.equal(g.readout({ sst: 18.4, mb: null }), "SST 18.4 degC · Multibeam –");
+  assert.equal(g.visibleSel(), "mb:0,sst:2");
+  assert.equal(g.readout({ sst: 18.4, mb: null }), "Multibeam – · SST 18.4 degC");
   assert.equal(g.formatValue(-1500.004), "-1500");
   assert.equal(g.formatValue(0.125), "0.13");
+});
+
+test("rows list the grids top first, the last listed on top when nothing is remembered", () => {
+  const s = memStorage();
+  const g = createGridLayers({ handle: fakeHandle(), storage: s });
+  g.apply({ layers: [SST, MB], folder: { ok: true } });
+  assert.deepEqual(g.rows().map((r) => r.name), ["mb", "sst"]);
+  assert.deepEqual(JSON.parse(s.getItem("modcruise:grids:order")), ["mb", "sst"]);
+});
+
+test("a remembered order draws each grid below the one above it", () => {
+  const h = fakeHandle();
+  const s = memStorage({ "modcruise:grids:order": JSON.stringify(["sst", "mb"]) });
+  const g = createGridLayers({ handle: h, storage: s });
+  g.apply({ layers: [SST, MB], folder: { ok: true } });
+  assert.deepEqual(g.rows().map((r) => r.name), ["sst", "mb"]);
+  // bottom first: mb at the top of the stack so far, then sst above it
+  assert.deepEqual(h.calls.filter((c) => c[0] === "layer"), [
+    ["layer", "mb", MB, { before: null }],
+    ["layer", "sst", SST, { before: null }],
+  ]);
+  h.calls.length = 0;
+  // a refreshed mb goes back below sst
+  g.apply({ layers: [SST, { ...MB, stamp: "b2" }], folder: { ok: true } });
+  assert.deepEqual(h.calls.filter((c) => c[0] === "layer"), [["layer", "mb", { ...MB, stamp: "b2" }, { before: "sst" }]]);
+});
+
+test("the remembered order is repaired: unknown names dropped, new grids on top", () => {
+  const s = memStorage({ "modcruise:grids:order": JSON.stringify(["gone", "mb"]) });
+  const g = createGridLayers({ handle: fakeHandle(), storage: s });
+  g.apply({ layers: [SST, MB, { name: "p", kind: "grid", status: "preparing", title: "p" }], folder: { ok: true } });
+  assert.deepEqual(g.rows().map((r) => r.name), ["p", "sst", "mb"]);
+  assert.deepEqual(JSON.parse(s.getItem("modcruise:grids:order")), ["p", "sst", "mb"]);
+  for (const raw of ["null", "{}", "oops", JSON.stringify([1, "mb"])]) {
+    const g2 = createGridLayers({ handle: fakeHandle(), storage: memStorage({ "modcruise:grids:order": raw }) });
+    g2.apply({ layers: [SST, MB], folder: { ok: true } });
+    assert.deepEqual(g2.rows().map((r) => r.name), ["mb", "sst"], raw);
+  }
+});
+
+test("move swaps a grid with its neighbor, moves it on the map, and is remembered", () => {
+  const h = fakeHandle();
+  const s = memStorage({ "modcruise:grids:order": JSON.stringify(["sst", "mb"]) });
+  const g = createGridLayers({ handle: h, storage: s });
+  g.apply({ layers: [SST, MB], folder: { ok: true } });
+  h.calls.length = 0;
+  g.move("mb", -1);
+  assert.deepEqual(g.rows().map((r) => r.name), ["mb", "sst"]);
+  assert.deepEqual(h.calls, [["move", "mb", { before: null }]]);
+  assert.deepEqual(JSON.parse(s.getItem("modcruise:grids:order")), ["mb", "sst"]);
+  h.calls.length = 0;
+  g.move("mb", 1);
+  assert.deepEqual(g.rows().map((r) => r.name), ["sst", "mb"]);
+  assert.deepEqual(h.calls, [["move", "mb", { before: "sst" }]]);
+  h.calls.length = 0;
+  g.move("mb", 1);
+  g.move("sst", -1);
+  g.move("nope", 1);
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(g.rows().map((r) => [r.name, r.first, r.last]), [["sst", true, false], ["mb", false, true]]);
+});
+
+test("visibleSel and readout follow the row order", () => {
+  const g = createGridLayers({ handle: fakeHandle(), storage: memStorage({ "modcruise:grids:order": JSON.stringify(["mb", "sst"]) }) });
+  g.apply({ layers: [SST, MB], folder: { ok: true } });
+  assert.equal(g.visibleSel(), "mb:0,sst:2");
+  assert.equal(g.readout({ sst: 18.4, mb: -1500 }), "Multibeam -1500 m · SST 18.4 degC");
 });

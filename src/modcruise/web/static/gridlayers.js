@@ -1,12 +1,14 @@
 // Grid layers in the browser: the per-viewer state (visibility and the chosen index
-// per extra dimension, remembered by layer name), the rows both pages draw, and the
-// calls on the map handle. No DOM in here, so the node tests can drive it; the row
+// per extra dimension, remembered by layer name, and the draw order, remembered as a
+// list of names top first), the rows both pages draw, and the calls on the map handle. No DOM in here, so the node tests can drive it; the row
 // markup lives in renderGridRows below and takes the document as a parameter.
 
 const KEY = "modcruise:grids";
+const ORDER_KEY = "modcruise:grids:order";
 
 export function createGridLayers({ handle, storage = null } = {}) {
-  let entries = []; // grid entries of the last listing, in listing order
+  let entries = []; // grid entries of the last listing, top first
+  let order = loadOrder(); // layer names, top first
   let folderState = { ok: true, last_scan: null };
   const drawn = {}; // name -> stamp currently on the map
   const state = loadState();
@@ -26,6 +28,26 @@ export function createGridLayers({ handle, storage = null } = {}) {
     } catch (e) {
       // private window: the choice lasts for this page only
     }
+  }
+  function loadOrder() {
+    try {
+      const parsed = JSON.parse(storage?.getItem(ORDER_KEY) ?? "null");
+      return Array.isArray(parsed) && parsed.every((n) => typeof n === "string") ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  function saveOrder() {
+    try {
+      storage?.setItem(ORDER_KEY, JSON.stringify(order));
+    } catch (e) {
+      // as above
+    }
+  }
+  // The grid nearest above index i that is on the map, the one a (re)drawn grid goes below.
+  function drawnAbove(i) {
+    const above = entries.slice(0, i).reverse().find((g) => g.status === "ready" && drawn[g.name]);
+    return above ? above.name : null;
   }
 
   const defaults = (entry) => (entry.dims ?? []).map((d) => d.default);
@@ -54,20 +76,30 @@ export function createGridLayers({ handle, storage = null } = {}) {
   function apply(listing) {
     const grids = (listing.layers ?? []).filter((e) => e.kind === "grid");
     folderState = listing.folder ?? { ok: true, last_scan: null };
-    entries = grids;
+    // the remembered order, without names that left the folder; a new grid goes on top,
+    // so with nothing remembered the last listed is on top, as the server lists them
+    const names = new Set(grids.map((e) => e.name));
+    const kept = order.filter((n) => names.has(n));
+    const fresh = grids.filter((e) => !kept.includes(e.name)).map((e) => e.name);
+    const next = [...fresh.reverse(), ...kept];
+    if (JSON.stringify(next) !== JSON.stringify(order)) {
+      order = next;
+      saveOrder();
+    }
+    entries = order.map((n) => grids.find((e) => e.name === n));
     const keep = new Set();
-    grids.forEach((e, i) => {
-      if (e.status !== "ready") return;
+    // bottom first, so each grid is placed below the one above it that is already drawn
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const e = entries[i];
+      if (e.status !== "ready") continue;
       keep.add(e.name);
       const st = ensure(e);
-      if (drawn[e.name] === e.stamp) return;
+      if (drawn[e.name] === e.stamp) continue;
       drawn[e.name] = e.stamp;
-      // the next grid already on the map, so a refreshed layer keeps its place in the order
-      const next = grids.slice(i + 1).find((g) => g.status === "ready" && drawn[g.name] && g.name !== e.name);
       handle.setLayerVisible(`grid-${e.name}`, st.on); // recorded before the layer exists
-      handle.setGridLayer(e.name, e, { before: next ? next.name : null });
+      handle.setGridLayer(e.name, e, { before: drawnAbove(i) });
       handle.setGridSelection(e.name, selText(e.name));
-    });
+    }
     for (const name of Object.keys(drawn)) {
       if (!keep.has(name)) {
         delete drawn[name];
@@ -77,11 +109,13 @@ export function createGridLayers({ handle, storage = null } = {}) {
   }
 
   function rows() {
-    return entries.map((e) => {
+    return entries.map((e, i) => {
       const st = e.status === "ready" ? ensure(e) : null;
       return {
         name: e.name,
         status: e.status,
+        first: i === 0,
+        last: i === entries.length - 1,
         title: e.title ?? e.name,
         error: e.error ?? null,
         on: st ? st.on : false,
@@ -116,6 +150,17 @@ export function createGridLayers({ handle, storage = null } = {}) {
     if (st.on) handle.setGridSelection(name, selText(name));
   }
 
+  // Swap a grid with its neighbor: delta -1 is up (drawn above), +1 is down.
+  function move(name, delta) {
+    const i = order.indexOf(name);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= order.length) return;
+    [order[i], order[j]] = [order[j], order[i]];
+    entries = order.map((n) => entries.find((e) => e.name === n));
+    saveOrder();
+    if (drawn[name]) handle.moveGridLayer(name, { before: drawnAbove(j) });
+  }
+
   function visibleSel() {
     return entries
       .filter((e) => e.status === "ready" && ensure(e).on)
@@ -144,7 +189,7 @@ export function createGridLayers({ handle, storage = null } = {}) {
       .join(" · ");
   }
 
-  return { apply, rows, toggle, step, selText, visibleSel, readout, formatValue, folder: () => folderState };
+  return { apply, rows, toggle, step, move, selText, visibleSel, readout, formatValue, folder: () => folderState };
 }
 
 // Call `fn` at most once per `ms`, leading and trailing, with the latest arguments; the
@@ -238,7 +283,18 @@ export function renderGridRows(doc, container, grids, { onChange = () => {} } = 
         body.append(stepRow);
       });
     }
-    row.append(left, body);
+    const moves = el("div", "grid-move");
+    for (const [delta, glyph, title] of [[-1, "▲", "move up, drawn above"], [1, "▼", "move down, drawn below"]]) {
+      const b = el("button", null, glyph);
+      b.title = title;
+      b.disabled = delta < 0 ? r.first : r.last;
+      b.addEventListener("click", () => {
+        grids.move(r.name, delta);
+        onChange();
+      });
+      moves.append(b);
+    }
+    row.append(left, body, moves);
     nodes.push(row);
   }
   container.replaceChildren(...nodes);

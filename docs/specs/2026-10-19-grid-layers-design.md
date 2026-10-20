@@ -9,6 +9,9 @@ writing, so the scratch layer is listed on the next read, while `GET /api/layers
 A broken features ``manifest.toml`` is listed with its error instead of aborting the scan.
 The cache keeps one copy per file stamp beside the per-stamp tile directories, so a restart
 or a sidecar edit reuses the copy. A global grid carrying both 0 and 360 keeps one column.
+Issue #1 (2026-10-20): the draw order is per viewer, a list of names top first remembered in
+the browser beside the visibility, with up and down buttons on each row; a new grid goes on
+top, so with nothing remembered the order is the one described below.
 Builds on: `docs/specs/2026-10-19-cruise-tool-design.md` (approved, "Layers" and "Accounts"),
 `docs/specs/2026-10-19-shore-editor-design.md` and `docs/specs/2026-10-19-ship-mode-design.md`
 (both implemented on `main`).
@@ -322,6 +325,9 @@ features layers, one row per grid layer:
   under it.
 - a stepper per extra dimension: a previous button, the current label, a next button, and
   `k of n` in the muted color. Steps wrap. The stepper is hidden when the layer is off.
+- up and down buttons at the right edge, which swap the grid with its neighbor on the map
+  and in the rows. The rows read top first. The top row's up button and the bottom row's
+  down button are disabled.
 
 The strip layout stacks the same rows in its toggles column. The editor gets the same rows in
 a block under its layer checkbox bar, folded by default, with a count of ready grid layers on

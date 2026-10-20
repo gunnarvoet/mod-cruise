@@ -197,6 +197,9 @@ time, for testing on shore.
 A netCDF field on latitude and longitude copied into the layers folder shows on the ship page
 and in the editor within about a minute: a colored overlay with a colorbar, a stepper through a
 time or level axis when the file has one, a value readout at the cursor, and a dashed footprint.
+The rows in the Layers block read top first, like the stack on the map, and the up and down
+buttons on a row move the grid above or below its neighbor. A new grid goes on top. The order
+is remembered per browser, like the visibility and the chosen time step.
 Nobody needs modcruise installed to publish. A file manager, `cp`, or a sync into the folder is
 enough. The folder may be a network mount.
 

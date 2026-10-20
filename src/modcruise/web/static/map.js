@@ -623,6 +623,17 @@ export function createMap(container, manifest, options = {}) {
       if (styleReady) apply();
       else map.once("load", apply);
     },
+    // Move an existing grid layer below the grid `before`, or to the top of the grids.
+    moveGridLayer(name, { before: beforeName = null } = {}) {
+      const apply = () => {
+        const src = `grid-${name}`;
+        if (!map.getLayer(src)) return;
+        const next = beforeName && map.getLayer(`grid-${beforeName}`) ? `grid-${beforeName}` : null;
+        map.moveLayer(src, next ?? (map.getLayer("contours") ? "contours" : "isobath"));
+      };
+      if (styleReady) apply();
+      else map.once("load", apply);
+    },
     // Point the grid layer's tiles at another slice (`sel` as in the tile URL).
     setGridSelection(name, sel) {
       const apply = () => {
