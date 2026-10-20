@@ -121,7 +121,13 @@ class Merger:
             return None
         if kind == "DPT":
             if f[0]:
-                self.depth_m = _float(f[0])
+                depth = _float(f[0])
+                # a positive offset is transducer to waterline, so it makes a water depth;
+                # a negative one is to the keel and is left out
+                offset = _float(f[1]) if len(f) > 1 else None
+                if depth is not None and offset is not None and offset > 0:
+                    depth += offset
+                self.depth_m = depth
             return None
         if kind == "GGA":
             if f[5] in ("", "0"):

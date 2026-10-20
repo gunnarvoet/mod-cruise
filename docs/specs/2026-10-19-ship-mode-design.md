@@ -194,7 +194,8 @@ position is dropped with a log line. Speed over ground is stored in knots everyw
   newest raw file. The builder adds a "latest record" path to `underway` if `read` on the full
   source proves too slow at 30 s cadence. This is the only module that imports `underway`.
 - **udp** binds `host:port` and parses NMEA 0183 lines. GGA or RMC give time and position, RMC
-  also speed and course, VTG speed and course, HDT heading, DPT depth. A record is yielded on
+  also speed and course, VTG speed and course, HDT heading, DPT depth (plus its offset to the
+  waterline when positive, added 2026-10-20 after the review). A record is yielded on
   each position sentence with the latest values of the others. Checksums are verified when
   present. The NMEA date comes from RMC when available and from the system date otherwise. A
   `[feed] sentences` list restricts which types are read, since a ship broadcast may carry
@@ -255,8 +256,10 @@ Rules, applied in plan order:
   weather blocks without a position. Inferred departures live in the server's memory and are
   rebuilt at startup, see below. They never reach the plan file.
 - The first port counts as departed once `now` is past its departure time and the ship is more
-  than `on_station_radius_nm` from it. Without that rule the projection on departure day would
-  count down toward the port the ship just left. My call.
+  than `on_station_radius_nm` from it, or, before that time, once the ship is more than five
+  radii from it and faster than `on_station_max_sog_kn` (an early sailing, added 2026-10-20
+  after the review). Without that rule the projection on departure day would count down
+  toward the port the ship just left. My call.
 - If the current target has an actual arrival set by an editor, that arrival stands. Its
   projected departure is the later of `arrival + work` and `now`, so a departure never sits in
   the past.

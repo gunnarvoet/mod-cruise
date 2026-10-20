@@ -43,6 +43,16 @@ def test_merger_merges_position_speed_heading_depth():
     assert r.source == "udp:GGA"
 
 
+def test_dpt_offset_to_the_waterline_is_added():
+    m = Merger(["GGA", "DPT"])
+    m.feed("$SDDPT,4120.0,3.5")  # positive offset: transducer to waterline, water depth
+    assert m.feed(with_checksum(GGA)).depth_m == 4123.5
+    m.feed("$SDDPT,4120.0,-2.0")  # negative offset: to the keel, not a water depth
+    assert m.feed(with_checksum(GGA)).depth_m == 4120.0
+    m.feed("$SDDPT,4120.0,")
+    assert m.feed(with_checksum(GGA)).depth_m == 4120.0
+
+
 def test_merger_rmc_sets_date_and_drops_void():
     m = Merger(["GGA", "RMC"])
     assert m.feed(RMC_VOID) is None

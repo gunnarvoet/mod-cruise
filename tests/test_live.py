@@ -75,8 +75,20 @@ def test_first_port_waits_for_its_departure_time():
     c = Cursor(cfg)
     p = plan_with_default()
     early = datetime(2027, 3, 1, 7, tzinfo=UTC)
-    c.update(p, rec(early, 0.02, 0.0, 9.0), early)
+    c.update(p, rec(early, 0.02, 0.0, 9.0), early)  # 1.2 nm out, inside five radii
     assert c.target_id == "p0" and "p0" not in c.inferred
+
+
+def test_first_port_departs_early_when_far_and_under_way():
+    # an early sailing: more than five radii (2.5 nm) from the port and faster than the
+    # on-station speed counts as departed before the planned time
+    c = Cursor(cfg)
+    p = plan_with_default()
+    early = datetime(2027, 3, 1, 7, tzinfo=UTC)
+    c.update(p, rec(early, 0.05, 0.0, 0.5), early)  # 3 nm out but drifting: not departed
+    assert c.target_id == "p0" and "p0" not in c.inferred
+    assert c.update(p, rec(early, 0.05, 0.0, 9.0), early) is True
+    assert c.target_id == "s1" and c.inferred["p0"].departed == early
 
 
 def test_transit_eta_uses_sog_above_floor_else_planned():

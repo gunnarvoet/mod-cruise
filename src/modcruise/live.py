@@ -129,7 +129,13 @@ class Cursor:
         near = pos is not None and _dist(rec, pos) <= radius
 
         if tgt is plan.items[0] and isinstance(tgt, Port):
-            if tgt.depart is not None and now > tgt.depart and pos is not None and not near:
+            if pos is None:
+                return False
+            past_time = tgt.depart is not None and now > tgt.depart and not near
+            # an early sailing: well clear of the port and under way counts as departed
+            # before the planned time, so the page never counts down to a port astern
+            under_way = _dist(rec, pos) > 5.0 * radius and not slow
+            if past_time or under_way:
                 self.inferred[tgt.id] = Inferred(None, rec.time, rec.time)
                 return True
             return False
