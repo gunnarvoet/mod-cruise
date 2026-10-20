@@ -48,6 +48,27 @@ html[data-layout="strip"] #status .foot {
   margin-top: 0;
 }
 
+/* On a wide screen the strip keeps a fixed height and only the schedule list scrolls,
+   so the clock, the countdown, and the chips stay in view. */
+@media (min-width: 701px) {
+  html[data-layout="strip"] #status {
+    height: 260px;
+    overflow: hidden;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  html[data-layout="strip"] #status .block.then {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  html[data-layout="strip"] #status .block.then h4 {
+    position: sticky;
+    top: 0;
+    background: var(--panel);
+  }
+}
+
 /* Four columns do not fit a phone. The toggles block scrolls, so its grid minimum is
    zero and it collapsed off screen, taking the layout chips with it. Two columns,
    with the schedule and the toggles on full rows. */
