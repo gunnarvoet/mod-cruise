@@ -10,6 +10,9 @@ import { itemPositions } from "./items.js";
 const TERRAIN_URL = "/basemap/terrain/{z}/{x}/{y}.png";
 const GLYPHS_URL = "/static/vendor/fonts/{fontstack}/{range}.pbf";
 const FONT = ["Open Sans Regular"];
+// Dark halo for light labels over the relief; wide and slightly blurred so the
+// thin regular weight stays legible over hillshade and bright shallow colors.
+const HALO = { "text-halo-color": "rgba(0,0,0,0.85)", "text-halo-width": 1.8, "text-halo-blur": 0.6 };
 const EMPTY = { type: "FeatureCollection", features: [] };
 // Web Mercator meters per pixel at zoom 0 on the equator.
 const MPP0 = 156543.03392804097;
@@ -196,8 +199,8 @@ export function createMap(container, manifest, options = {}) {
           id: "scratch-labels",
           type: "symbol",
           source: "scratch",
-          layout: { "text-field": ["get", "label"], "text-font": FONT, "text-size": 11, "text-offset": [0, 1.2], "text-anchor": "top" },
-          paint: { "text-color": "#7bd88f", "text-halo-color": "#000", "text-halo-width": 1 },
+          layout: { "text-field": ["get", "label"], "text-font": FONT, "text-size": 12, "text-offset": [0, 1.2], "text-anchor": "top" },
+          paint: { "text-color": "#7bd88f", ...HALO },
         },
         {
           id: "lines",
@@ -238,15 +241,14 @@ export function createMap(container, manifest, options = {}) {
           layout: {
             "text-field": ["get", "label"],
             "text-font": FONT,
-            "text-size": 11,
+            "text-size": 12,
             "text-offset": [0.9, 0],
             "text-anchor": "left",
             "text-allow-overlap": true,
           },
           paint: {
             "text-color": ["case", ["get", "selected"], "#ffd166", ["get", "done"], "#999999", "#ffffff"],
-            "text-halo-color": "#000000",
-            "text-halo-width": 1.2,
+            ...HALO,
           },
         },
         {
@@ -254,8 +256,8 @@ export function createMap(container, manifest, options = {}) {
           type: "symbol",
           source: "lines",
           filter: ["==", ["geometry-type"], "LineString"],
-          layout: { "symbol-placement": "line-center", "text-field": ["get", "label"], "text-font": FONT, "text-size": 11, "text-offset": [0, -1] },
-          paint: { "text-color": "#ffffff", "text-halo-color": "#000000", "text-halo-width": 1.2 },
+          layout: { "symbol-placement": "line-center", "text-field": ["get", "label"], "text-font": FONT, "text-size": 12, "text-offset": [0, -1] },
+          paint: { "text-color": "#ffffff", ...HALO },
         },
         {
           id: "preview-line",
@@ -283,7 +285,7 @@ export function createMap(container, manifest, options = {}) {
           source: "preview",
           filter: ["has", "label"],
           layout: { "text-field": ["get", "label"], "text-font": FONT, "text-size": 12, "text-offset": [0, -1.2], "text-allow-overlap": true },
-          paint: { "text-color": "#ffd166", "text-halo-color": "#000000", "text-halo-width": 1.2 },
+          paint: { "text-color": "#ffd166", ...HALO },
         },
         {
           id: "ship-icon",
@@ -301,8 +303,8 @@ export function createMap(container, manifest, options = {}) {
           id: "ship-label",
           type: "symbol",
           source: "ship",
-          layout: { "text-field": ["get", "label"], "text-font": FONT, "text-size": 11, "text-offset": [0, 1.4], "text-anchor": "top", "text-allow-overlap": true },
-          paint: { "text-color": ["case", ["get", "stale"], "#ffd166", "#ffffff"], "text-halo-color": "#000000", "text-halo-width": 1.2 },
+          layout: { "text-field": ["get", "label"], "text-font": FONT, "text-size": 12, "text-offset": [0, 1.4], "text-anchor": "top", "text-allow-overlap": true },
+          paint: { "text-color": ["case", ["get", "stale"], "#ffd166", "#ffffff"], ...HALO },
         },
       ],
     },
@@ -366,12 +368,12 @@ export function createMap(container, manifest, options = {}) {
         layout: {
           visibility: contoursVisible ? "visible" : "none",
           "symbol-placement": "line",
-          "text-size": 10,
+          "text-size": 11,
           "text-field": ["to-string", ["*", -1, ["get", "ele"]]],
           "text-font": FONT,
           "text-max-angle": 30,
         },
-        paint: { "text-color": "#1f3b55", "text-halo-color": "#ffffff", "text-halo-width": 1.2 },
+        paint: { "text-color": "#1f3b55", "text-halo-color": "rgba(255,255,255,0.9)", "text-halo-width": 1.6, "text-halo-blur": 0.4 },
       },
       "isobath",
     );
@@ -662,7 +664,7 @@ export function createMap(container, manifest, options = {}) {
           map.addLayer({ id: ids[0], type: "fill", source: src, filter: ["==", ["geometry-type"], "Polygon"], layout: { visibility: vis }, paint: { "fill-color": color, "fill-opacity": 0.15 } }, before);
           map.addLayer({ id: ids[1], type: "line", source: src, filter: ["any", ["==", ["geometry-type"], "LineString"], ["==", ["geometry-type"], "Polygon"]], layout: { visibility: vis }, paint: { "line-color": color, "line-width": 1.5, "line-dasharray": [3, 2] } }, before);
           map.addLayer({ id: ids[2], type: "circle", source: src, filter: ["==", ["geometry-type"], "Point"], layout: { visibility: vis }, paint: { "circle-radius": 4, "circle-color": color } }, before);
-          map.addLayer({ id: ids[3], type: "symbol", source: src, filter: ["has", "label"], layout: { visibility: vis, "text-field": ["get", "label"], "text-font": FONT, "text-size": 11, "text-offset": [0, 1.1], "text-anchor": "top" }, paint: { "text-color": color, "text-halo-color": "#000", "text-halo-width": 1 } }, before);
+          map.addLayer({ id: ids[3], type: "symbol", source: src, filter: ["has", "label"], layout: { visibility: vis, "text-field": ["get", "label"], "text-font": FONT, "text-size": 12, "text-offset": [0, 1.1], "text-anchor": "top" }, paint: { "text-color": color, ...HALO } }, before);
         } else {
           map.getSource(src).setData(fc);
         }
