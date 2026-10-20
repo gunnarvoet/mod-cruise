@@ -568,3 +568,9 @@ button.inferred,
   border-color: var(--accent);
   color: var(--accent);
 }
+
+/* The MOD logo is dark navy on a transparent background. On the dark theme it is drawn in one light tone. */
+html:not([data-theme="light"]) .mod-logo {
+  filter: brightness(0) invert(1);
+  opacity: 0.85;
+}

@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>modcruise login</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/static/style.css" />
     <style>
       .login { max-width: 320px; margin: 15vh auto; padding: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font-family: var(--mono); }
@@ -12,6 +13,7 @@
       .login input { width: 100%; box-sizing: border-box; padding: 6px; }
       .login button { margin-top: 14px; padding: 6px 14px; }
       .login .err { color: var(--bad); margin-top: 10px; }
+      .login .mod-logo { display: block; width: 180px; height: auto; margin: 0 auto 16px; }
       .login .back { display: block; margin-top: 14px; font-size: 12px; color: var(--muted); }
     </style>
     <script>
@@ -23,6 +25,7 @@
   </head>
   <body>
     <form class="login" method="post" action="/login">
+      <img src="/static/mod-logo.png" alt="MOD, Multiscale Ocean Dynamics" width="1298" height="579" class="mod-logo" />
       <h3>modcruise editor</h3>
       <label for="name">name</label>
       <input id="name" name="name" autocomplete="username" autofocus />
