@@ -100,6 +100,17 @@ body {
   margin-bottom: 14px;
 }
 
+/* Viewer and log out stay at the top of the scrolling column. */
+#panels > #nav {
+  position: sticky;
+  top: -10px;
+  z-index: 1;
+  justify-content: flex-end;
+  margin: -10px 0 8px;
+  padding: 6px 0;
+  background: var(--panel);
+}
+
 #map {
   position: relative;
   min-height: 300px;

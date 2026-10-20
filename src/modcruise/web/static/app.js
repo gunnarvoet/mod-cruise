@@ -93,6 +93,27 @@ function renderAll() {
   document.dispatchEvent(new CustomEvent("modcruise:render"));
 }
 
+// The ship page is the root in ship mode; unsaved edits stay in the browser draft.
+const shipMode = cruise.config.mode === "ship";
+const viewer = document.createElement("a");
+viewer.className = "tool";
+viewer.textContent = "viewer";
+viewer.href = shipMode ? "/" : "/ship";
+viewer.title = "the read-only ship page";
+$("nav").append(viewer);
+if (shipMode) {
+  const out = document.createElement("form");
+  out.method = "post";
+  out.action = "/logout";
+  out.style.display = "contents";
+  const b = document.createElement("button");
+  b.className = "tool";
+  b.type = "submit";
+  b.textContent = "log out";
+  out.append(b);
+  $("nav").append(out);
+}
+
 function renderActions() {
   const c = $("actions-panel");
   c.replaceChildren();
