@@ -213,10 +213,12 @@ def _wrap_pads(lon_norm: np.ndarray, j: np.ndarray, stride: int) -> list[tuple[i
     pads = []
     lo = int((ranks[0] - stride) % n)
     if int(order[lo]) not in chosen:
-        pads.append((int(order[lo]), float(lon_norm[order[lo]]) - (360.0 if lo > ranks[0] else 0.0)))
+        shift = 360.0 if lo > ranks[0] else 0.0  # wrapped past -180
+        pads.append((int(order[lo]), float(lon_norm[order[lo]]) - shift))
     hi = int((ranks[-1] + stride) % n)
     if int(order[hi]) not in chosen:
-        pads.append((int(order[hi]), float(lon_norm[order[hi]]) + (360.0 if hi < ranks[-1] else 0.0)))
+        shift = 360.0 if hi < ranks[-1] else 0.0  # wrapped past 180
+        pads.append((int(order[hi]), float(lon_norm[order[hi]]) + shift))
     return pads
 
 

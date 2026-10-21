@@ -319,10 +319,11 @@ def _grid_file(tmp_path, name, lon, value):
 
 def _bathy_with(tmp_path, grid_file_global, lon, value=-500.0):
     reg = _grid_file(tmp_path, "reg", lon, value)
-    return Bathymetry.from_specs(
-        [GridSpec(name="reg", path=reg), GridSpec(name="glob", path=grid_file_global, global_=True)],
-        root=tmp_path,
-    )
+    specs = [
+        GridSpec(name="reg", path=reg),
+        GridSpec(name="glob", path=grid_file_global, global_=True),
+    ]
+    return Bathymetry.from_specs(specs, root=tmp_path)
 
 
 def test_default_box_for_a_grid_ending_at_180(tmp_path, grid_file_global):
