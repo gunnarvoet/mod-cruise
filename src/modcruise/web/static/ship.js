@@ -203,13 +203,12 @@ async function refreshDepth() {
   }
 }
 
-function render() {
-  const nowIso = live.nowIso();
+// The position block alone: redrawn on every fix. The rest of the page depends on the
+// projection and the plan, which change far less often, so a 1 Hz feed no longer
+// rebuilds the table (and loses the reader's text selection) each second. The ship
+// marker is drawn by attachLive in live.js; the countdown and age by renderClock.
+function renderPosition() {
   const rec = live.record;
-  const proj = live.projection;
-  const items = new Map((plan?.items ?? []).map((it) => [it.id, it]));
-
-  // position block
   if (rec) {
     $("pos").textContent = `${formatLat(rec.lat, prefs.coords)}\n${formatLon(rec.lon, prefs.coords)}`;
     const parts = [];
@@ -222,6 +221,15 @@ function render() {
     $("pos").textContent = "–";
     $("motion").textContent = "–";
   }
+}
+
+function render() {
+  const nowIso = live.nowIso();
+  const rec = live.record;
+  const proj = live.projection;
+  const items = new Map((plan?.items ?? []).map((it) => [it.id, it]));
+
+  renderPosition();
 
   // next block
   const target = proj?.target_id ? items.get(proj.target_id) : null;
@@ -506,7 +514,7 @@ handle.on("mouseout", () => {
 
 attachLive(handle, live, { banner: $("live-banner") });
 live.on("position", () => {
-  refreshDepth().then(render);
+  refreshDepth().then(renderPosition);
 });
 live.on("projection", render);
 live.on("stale", render);
