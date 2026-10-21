@@ -24,6 +24,37 @@ function dayStartUtc(iso) {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
+// The blocks of one UTC day (start `day` in ms) as CSS percentages: the busy part
+// of every row that overlaps the day, and the free time at the end of a row before a
+// fixed arrival. Segments narrower than 0.3 % are widened so they stay visible.
+export function daySegments(rows, day) {
+  const pct = (from, to) => ({
+    left: (((from - day) / DAY_MS) * 100).toFixed(2),
+    width: Math.max(((to - from) / DAY_MS) * 100, 0.3).toFixed(2),
+  });
+  const free = [];
+  const busy = [];
+  rows.forEach((r, i) => {
+    const ra = new Date(r.arrive).getTime();
+    const rd = new Date(r.depart).getTime();
+    // the item's free time is the end of its interval, up to its departure
+    const busyEnd = rd - r.idle_hours * 3_600_000;
+    if (r.idle_hours > 0) {
+      const from = Math.max(busyEnd, day);
+      const to = Math.min(rd, day + DAY_MS);
+      if (to > from) {
+        const before = rows[i + 1] ? ` before ${rows[i + 1].name}` : "";
+        free.push({ ...pct(from, to), title: `free ${h(r.idle_hours)} at ${r.name}${before}` });
+      }
+    }
+    const from = Math.max(ra, day);
+    const to = Math.min(busyEnd, day + DAY_MS);
+    if (to <= from) return;
+    busy.push({ ...pct(from, to), kind: r.kind, title: `${r.name} ${r.kind} ${r.arrive.slice(5, 16)} to ${r.depart.slice(5, 16)} UTC` });
+  });
+  return { free, busy };
+}
+
 // The light bands and the sunrise and sunset lines of one UTC day, as CSS
 // percentages, from the day's entry in result.daylight.
 export function lightMarks(day, light) {
@@ -63,28 +94,9 @@ export function renderBudget(container, result, onClose) {
     const bar = el("div", { class: "bar" });
     const marks = lightMarks(day, result.daylight?.[date]);
     for (const b of marks.bands) bar.append(el("div", { class: "daylight", style: `left:${b.left}%;width:${b.width}%` }));
-    rows.forEach((r, i) => {
-      const ra = new Date(r.arrive).getTime();
-      const rd = new Date(r.depart).getTime();
-      // the item's free time is the end of its interval, up to its departure
-      const busyEnd = rd - r.idle_hours * 3_600_000;
-      if (r.idle_hours > 0) {
-        const from = Math.max(busyEnd, day);
-        const to = Math.min(rd, day + DAY_MS);
-        if (to > from) {
-          const left = ((from - day) / DAY_MS) * 100;
-          const width = Math.max(((to - from) / DAY_MS) * 100, 0.3);
-          const before = rows[i + 1] ? ` before ${rows[i + 1].name}` : "";
-          bar.append(el("div", { class: "seg free", title: `free ${h(r.idle_hours)} at ${r.name}${before}`, style: `left:${left.toFixed(2)}%;width:${width.toFixed(2)}%` }));
-        }
-      }
-      const from = Math.max(ra, day);
-      const to = Math.min(busyEnd, day + DAY_MS);
-      if (to <= from) return;
-      const left = ((from - day) / DAY_MS) * 100;
-      const width = Math.max(((to - from) / DAY_MS) * 100, 0.3);
-      bar.append(el("div", { class: "seg", title: `${r.name} ${r.kind} ${r.arrive.slice(5, 16)} to ${r.depart.slice(5, 16)} UTC`, style: `left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;background:${KIND_COLOR[r.kind] ?? "#777"}` }));
-    });
+    const segs = daySegments(rows, day);
+    for (const f of segs.free) bar.append(el("div", { class: "seg free", title: f.title, style: `left:${f.left}%;width:${f.width}%` }));
+    for (const b of segs.busy) bar.append(el("div", { class: "seg", title: b.title, style: `left:${b.left}%;width:${b.width}%;background:${KIND_COLOR[b.kind] ?? "#777"}` }));
     for (const l of marks.lines) bar.append(el("div", { class: `sunline ${l.kind}`, title: l.title, style: `left:${l.left}%` }));
     wrap.append(el("div", { class: "day" }, label, bar));
   }
