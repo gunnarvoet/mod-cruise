@@ -10,6 +10,7 @@ Layout::
       layers/ track/ assets/ basemap/ cache/
 """
 
+import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -187,12 +188,16 @@ class Cruise:
         return int(f.read_text().strip()[1:])
 
     def versions(self) -> list[PlanMeta]:
-        """Metadata of every saved version, ascending."""
+        """Metadata of every saved version, ascending.
+
+        Only the ``meta`` block is validated, so a version saved under older, looser
+        rules (a zero speed, say) still appears in the history.
+        """
         out = []
         for p in sorted(self._plan_dir.glob("v*.json")):
-            meta = Plan.from_json(p.read_text()).meta
+            meta = json.loads(p.read_text()).get("meta")
             if meta is not None:
-                out.append(meta)
+                out.append(PlanMeta.model_validate(meta))
         return out
 
     def load(self, version: int) -> Plan:

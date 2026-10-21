@@ -194,3 +194,14 @@ def test_save_never_leaves_a_partial_version_or_pointer(tmp_path, monkeypatch):
     assert not (plan_dir / "v0002.json").exists()
     assert (plan_dir / "current").read_text().strip() == "v0001"
     assert list(plan_dir.glob("*.part")) == []
+
+
+def test_versions_lists_a_version_that_fails_todays_validation(tmp_path):
+    import json
+
+    c = Cruise.init(tmp_path / "c", CFG)
+    data = json.loads(c.plan.to_json())
+    data["params"]["transit_speed_kn"] = 0  # saved before speeds had to be positive
+    data["meta"]["version"] = 2
+    (tmp_path / "c" / "plan" / "v0002.json").write_text(json.dumps(data))
+    assert [v.version for v in c.versions()] == [1, 2]
