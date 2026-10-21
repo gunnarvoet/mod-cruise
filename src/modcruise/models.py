@@ -4,6 +4,7 @@ A plan is an ordered list of items. Every datetime is timezone-aware and
 serialized in UTC. Longitudes are normalized into ``[-180, 180)``.
 """
 
+import os
 import re
 import secrets
 import tomllib
@@ -16,6 +17,7 @@ from pydantic import (
     AfterValidator,
     AwareDatetime,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     field_validator,
@@ -329,6 +331,13 @@ class Plan(BaseModel):
         return cls.model_validate_json(text)
 
 
+def _expand_path(v: Any) -> Any:
+    """Expand ``~`` and environment variables such as ``$HOME`` in a path string."""
+    if isinstance(v, str):
+        return os.path.expanduser(os.path.expandvars(v))
+    return v
+
+
 class GridSpec(BaseModel):
     """One bathymetry grid in the cruise configuration.
 
@@ -349,7 +358,7 @@ class GridSpec(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     name: str
-    path: Path
+    path: Annotated[Path, BeforeValidator(_expand_path)]
     var: str = "z"
     positive_down: bool = False
     global_: bool = Field(default=False, alias="global")
@@ -402,18 +411,18 @@ class FeedConfig(BaseModel):
     log_interval_s: float = 10.0
     stale_after_s: float = 60.0
     # replay
-    path: Path | None = None
+    path: Annotated[Path | None, BeforeValidator(_expand_path)] = None
     speed: float = 1.0
     start: UtcDatetime | None = None
     loop: bool = False
     # underway
     ship: str | None = None
     cruise_id: str | None = None
-    local_dir: Path | None = None
+    local_dir: Annotated[Path | None, BeforeValidator(_expand_path)] = None
     mount_root: Path = Path("/Volumes")
     source: str = "gps"
     interval_s: float = 30.0
-    underway_src: Path | None = None
+    underway_src: Annotated[Path | None, BeforeValidator(_expand_path)] = None
     # udp
     host: str = "0.0.0.0"
     port: int = 10110
