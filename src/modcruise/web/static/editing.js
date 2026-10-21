@@ -3,7 +3,7 @@
 // more modes through `editor.registerMode`.
 
 import { bearingDeg, formatLat, formatLon, fromLocal, toLocal } from "./geo.js";
-import { itemPositions, lineCollection, newItem, nextName, removeItems, KIND_PREFIX } from "./items.js";
+import { insertAfterSelection, itemPositions, lineCollection, newItem, nextName, removeItems, KIND_PREFIX } from "./items.js";
 
 const EMPTY = { type: "FeatureCollection", features: [] };
 const SNAP_RADIUS_NM = 2;
@@ -86,11 +86,7 @@ export function setupEditing(editor) {
       item.depth = d.depth;
       item.depth_grid = d.grid;
     }
-    state.apply(`add ${kind}`, (p) => {
-      const sel = [...state.selection][0];
-      const idx = sel ? p.items.findIndex((it) => it.id === sel) : -1;
-      p.items.splice(idx >= 0 ? idx + 1 : p.items.length, 0, item);
-    });
+    state.apply(`add ${kind}`, (p) => insertAfterSelection(p, state.selection, [item]));
     state.select(item.id);
     return item;
   }
@@ -119,11 +115,7 @@ export function setupEditing(editor) {
       const item = newItem("tow", name, towStart[0], towStart[1]);
       item.end = { lat, lon: lng };
       towStart = null;
-      state.apply("add tow", (p) => {
-        const sel = [...state.selection][0];
-        const idx = sel ? p.items.findIndex((it) => it.id === sel) : -1;
-        p.items.splice(idx >= 0 ? idx + 1 : p.items.length, 0, item);
-      });
+      state.apply("add tow", (p) => insertAfterSelection(p, state.selection, [item]));
       state.select(item.id);
       editor.setMode("select");
     },

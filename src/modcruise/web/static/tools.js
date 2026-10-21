@@ -2,7 +2,7 @@
 // depth profile strip, and the map snapshot. Loaded by app.js after editing.js.
 
 import { bearingDeg, distanceNm, intermediate, parseCoord, formatLat, formatLon } from "./geo.js";
-import { KIND_PREFIX, itemPositions, lineCollection, newItem, nextName } from "./items.js";
+import { KIND_PREFIX, insertAfterSelection, itemPositions, lineCollection, newItem, nextName } from "./items.js";
 import { el } from "./dom.js";
 import { renderProfile } from "./profile.js";
 
@@ -137,11 +137,7 @@ export function setupTools(editor) {
             it.depth = depths[k]?.depth ?? null;
             it.depth_grid = depths[k]?.grid ?? null;
           });
-          state.apply("transect", (p) => {
-            const sel = [...state.selection][0];
-            const idx = sel ? p.items.findIndex((it) => it.id === sel) : -1;
-            p.items.splice(idx >= 0 ? idx + 1 : p.items.length, 0, ...items);
-          });
+          state.apply("transect", (p) => insertAfterSelection(p, state.selection, items));
           closeDialog();
           editor.setMode("select");
         } }, "add stations"),

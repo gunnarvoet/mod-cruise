@@ -43,3 +43,11 @@ test("diffPlans measures tow end points and hazard points", () => {
   const d = diffPlans({ items: [tow] }, { items: [towB] });
   assert.ok(Math.abs(d.moved[0].distance_nm - 60.04) < 0.01);
 });
+
+test("a hazard with a vertex added is reported as changed points", () => {
+  const a = { items: [{ id: "h", kind: "hazard", name: "H", points: [{ lat: 0, lon: 0 }] }] };
+  const b = { items: [{ id: "h", kind: "hazard", name: "H", points: [{ lat: 0, lon: 0 }, { lat: 1, lon: 1 }] }] };
+  const d = diffPlans(a, b);
+  assert.deepEqual(d.changed, [{ id: "h", fields: ["points"] }]);
+  assert.deepEqual(d.moved, []);
+});

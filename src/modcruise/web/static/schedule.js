@@ -1,7 +1,7 @@
 // The left column: the ordered schedule with computed times, add buttons, and
 // the plan-level actions.
 
-import { fmtHours, fmtTime, kindSummary, moonTitle, newItem, nextName, reorder, KIND_PREFIX } from "./items.js";
+import { fmtHours, fmtTime, insertAfterSelection, kindSummary, moonTitle, newItem, nextName, reorder, KIND_PREFIX } from "./items.js";
 import { el } from "./dom.js";
 
 // The row being dragged. Module level: a compute response can re-render the table
@@ -150,11 +150,7 @@ export function renderSchedule(container, state, result, handlers, live = null) 
           item.depth = d.depth;
           item.depth_grid = d.grid;
         }
-        state.apply(`add ${kind}`, (p) => {
-          const sel = [...state.selection][0];
-          const idx = sel ? p.items.findIndex((it) => it.id === sel) : -1;
-          p.items.splice(idx >= 0 ? idx + 1 : p.items.length, 0, item);
-        });
+        state.apply(`add ${kind}`, (p) => insertAfterSelection(p, state.selection, [item]));
         state.select(item.id);
       } }, `+ ${kind === "weather" ? "wx block" : kind}`),
     );

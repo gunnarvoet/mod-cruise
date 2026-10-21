@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fmtClock, lineCollection, removeItems, reorder } from "../../src/modcruise/web/static/items.js";
+import { fmtClock, insertAfterSelection, lineCollection, removeItems, reorder } from "../../src/modcruise/web/static/items.js";
 
 const items = () => [{ id: "a" }, { id: "b" }, { id: "c" }];
 
@@ -38,4 +38,16 @@ test("lineCollection builds the line and its vertices with props and an end labe
   assert.deepEqual(fc.features[1].properties, { kind: "measure" });
   assert.deepEqual(fc.features[2].properties, { kind: "measure", label: "12.0 nm" });
   assert.equal(lineCollection([[1, 2]]).features.length, 1); // a single point has no line
+});
+
+test("insertAfterSelection inserts after the selected item or appends", () => {
+  const p = { items: [{ id: "a" }, { id: "b" }, { id: "c" }] };
+  insertAfterSelection(p, new Set(["a"]), [{ id: "x" }, { id: "y" }]);
+  assert.deepEqual(p.items.map((i) => i.id), ["a", "x", "y", "b", "c"]);
+  insertAfterSelection(p, new Set(), [{ id: "z" }]);
+  assert.equal(p.items.at(-1).id, "z");
+  insertAfterSelection(p, new Set(["missing"]), [{ id: "w" }]);
+  assert.equal(p.items.at(-1).id, "w");
+  insertAfterSelection(p, new Set(["missing", "a"]), [{ id: "v" }]);
+  assert.equal(p.items.at(-1).id, "v"); // the first selected id decides, as today
 });

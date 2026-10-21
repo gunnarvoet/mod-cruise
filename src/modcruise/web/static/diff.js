@@ -1,24 +1,15 @@
 // Compare two plans by item id. Pure, tested in node.
 
 import { distanceNm } from "./geo.js";
+import { itemPositions } from "./items.js";
 
 const POSITION_KEYS = ["position", "start", "end", "points"];
 
-function positionsOf(item) {
-  if (item.position) return [[item.position.lat, item.position.lon]];
-  if (item.start && item.end) {
-    return [
-      [item.start.lat, item.start.lon],
-      [item.end.lat, item.end.lon],
-    ];
-  }
-  if (item.points) return item.points.map((p) => [p.lat, p.lon]);
-  return [];
-}
-
+// The largest move of any vertex, or 0 when the vertex count changed (reported as a
+// changed "points" field instead) or the item has no position.
 function movedBy(a, b) {
-  const pa = positionsOf(a);
-  const pb = positionsOf(b);
+  const pa = itemPositions(a);
+  const pb = itemPositions(b);
   if (!pa.length || pa.length !== pb.length) return 0;
   let worst = 0;
   for (let k = 0; k < pa.length; k++) {
@@ -52,7 +43,8 @@ export function diffPlans(a, b) {
     const d = movedBy(itemA, itemB);
     if (d > 1e-6) moved.push({ id, distance_nm: d });
     const fields = changedFields(itemA, itemB);
-    if (fields.length) changed.push({ id, fields });
+    if (itemPositions(itemA).length !== itemPositions(itemB).length) fields.push("points");
+    if (fields.length) changed.push({ id, fields: fields.sort() });
   }
   const commonA = a.items.map((it) => it.id).filter((id) => byB.has(id));
   const commonB = b.items.map((it) => it.id).filter((id) => byA.has(id));

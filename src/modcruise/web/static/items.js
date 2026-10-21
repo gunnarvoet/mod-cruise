@@ -25,6 +25,15 @@ export function reorder(items, fromId, toId) {
   return out;
 }
 
+// Insert new items after the first selected item, or at the end when nothing is selected
+// or the selected id is not in the plan. Mutates plan.items; call it inside state.apply.
+export function insertAfterSelection(plan, selection, items) {
+  const sel = [...selection][0];
+  const idx = sel ? plan.items.findIndex((it) => it.id === sel) : -1;
+  plan.items.splice(idx >= 0 ? idx + 1 : plan.items.length, 0, ...items);
+  return plan;
+}
+
 // [[lat, lon], ...] for any item kind; empty for weather blocks.
 export function itemPositions(item) {
   if (item.position) return [[item.position.lat, item.position.lon]];

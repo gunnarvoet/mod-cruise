@@ -2,6 +2,7 @@
 // the counts, and add the items after the selected one in one undo step.
 
 import { el } from "./dom.js";
+import { insertAfterSelection } from "./items.js";
 
 const FORMATS = ["text", "csv", "kml", "geojson"];
 const AS = ["station", "hazard"];
@@ -54,11 +55,7 @@ export function openImportDialog({ state, api, banner }) {
   add.addEventListener("click", () => {
     if (!parsed?.items.length) return;
     const items = parsed.items;
-    state.apply("import", (p) => {
-      const sel = [...state.selection][0];
-      const idx = sel ? p.items.findIndex((it) => it.id === sel) : -1;
-      p.items.splice(idx >= 0 ? idx + 1 : p.items.length, 0, ...items);
-    });
+    state.apply("import", (p) => insertAfterSelection(p, state.selection, items));
     banner?.(`imported ${items.length} items, ${parsed.skipped} skipped`, 4000);
     closeImportDialog();
   });
