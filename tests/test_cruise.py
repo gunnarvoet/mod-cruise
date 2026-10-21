@@ -216,3 +216,32 @@ def test_empty_current_file_is_an_error_in_both_readers(tmp_path):
         c._current_version()
     with pytest.raises(ValueError, match="empty"):
         _read_current(tmp_path / "c" / "plan")
+
+
+def test_atomic_writes_from_two_threads_leave_one_valid_file(tmp_path):
+    import os
+    import threading
+
+    from modcruise.cruise import _write_text_atomic
+
+    target = tmp_path / "t.txt"
+    errors = []
+
+    def worker(tag):
+        try:
+            for k in range(200):
+                _write_text_atomic(target, f"{tag}-{k}\n")
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker, args=(tag,)) for tag in ("a", "b")]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert errors == []
+    assert target.read_text().split("-")[0] in ("a", "b")
+    assert list(tmp_path.glob("*.part")) == []
+    umask = os.umask(0)
+    os.umask(umask)
+    assert target.stat().st_mode & 0o777 == 0o666 & ~umask  # not the 0600 of a temp file

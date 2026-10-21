@@ -12,6 +12,7 @@ Layout::
 
 import json
 import os
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -34,14 +35,27 @@ class StaleVersionError(Exception):
     """The plan being saved was loaded from a version that is no longer current."""
 
 
+def _umask() -> int:
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
 def _write_text_atomic(path: Path, text: str) -> None:
-    """Write ``text`` to a ``.part`` file beside ``path`` and rename it into place.
+    """Write ``text`` to a uniquely named ``.part`` file beside ``path`` and rename it into place.
 
     A crash mid-write leaves at most a ``.part`` file, never a truncated ``path``.
+    Two writers of one target never share the temp name. The file gets the
+    usual umask-based mode, not the 0600 of a temp file.
     """
-    part = path.with_name(path.name + ".part")
+    f = tempfile.NamedTemporaryFile(
+        "w", dir=path.parent, prefix=path.name + ".", suffix=".part", delete=False
+    )
+    part = Path(f.name)
     try:
-        part.write_text(text)
+        with f:
+            f.write(text)
+        os.chmod(part, 0o666 & ~_umask())
         os.replace(part, path)
     except BaseException:
         part.unlink(missing_ok=True)
