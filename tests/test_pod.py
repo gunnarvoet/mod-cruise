@@ -160,6 +160,11 @@ def test_tex_escape_specials_and_symbols():
     assert tex_escape("A&B 5% #1 x_y") == r"A\&B 5\% \#1 x\_y"
     assert tex_escape("01° 00.00' N") == r"01\textdegree{} 00.00' N"
     assert tex_escape("→") == r"$\rightarrow$"
+    assert tex_escape("32° 33.0′ N, 16″") == r"32\textdegree{} 33.0' N, 16''"
+    assert (
+        tex_escape("a–b … 2×3 ±1 ≤ ≥ ≈ µ “q” ‘s’")
+        == r"a--b \ldots{} 2$\times$3 $\pm$1 $\leq$ $\geq$ $\approx$ $\mu$ ``q'' `s'"
+    )
 
 
 def test_heading_matches_web_page():

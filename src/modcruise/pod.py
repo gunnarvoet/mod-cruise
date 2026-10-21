@@ -205,6 +205,22 @@ _TEX_ESCAPES = {
     "−": r"$-$",
     "—": "---",
     "·": r"$\cdot$",
+    # typographic quotes and primes, which pdflatex's T1 tables do not hold
+    "′": "'",
+    "″": "''",
+    "‘": "`",
+    "’": "'",
+    "“": "``",
+    "”": "''",
+    "–": "--",
+    "…": r"\ldots{}",
+    "×": r"$\times$",
+    "±": r"$\pm$",
+    "µ": r"$\mu$",
+    "μ": r"$\mu$",
+    "≈": r"$\approx$",
+    "≤": r"$\leq$",
+    "≥": r"$\geq$",
 }
 
 
