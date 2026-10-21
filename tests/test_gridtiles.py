@@ -114,3 +114,13 @@ def test_grid_stops_and_cache():
     c.drop(("g", "s"))
     assert c.bytes_used == 0
     assert c.max_bytes == 3 * _window().z.nbytes
+
+
+def test_nearest_wraps_on_a_global_window():
+    lon = np.arange(-180.0, 180.0, 10.0)
+    lat = np.arange(-10.0, 11.0, 10.0)
+    z = np.tile(np.arange(lon.size, dtype=np.float32), (lat.size, 1))
+    w = Window(lat=lat, lon=lon, z=z, half_dlat=5.0, half_dlon=5.0)
+    assert value_at(w, 0.0, 176.0, "nearest") == pytest.approx(0.0)  # nearest node is -180
+    assert value_at(w, 0.0, 179.9, "nearest") == pytest.approx(0.0)
+    assert value_at(w, 0.0, 173.0, "nearest") == pytest.approx(35.0)

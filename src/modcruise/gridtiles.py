@@ -15,7 +15,7 @@ from matplotlib import colormaps
 from matplotlib.colors import to_hex
 from PIL import Image
 
-from modcruise.basemap import TILE, _bracket, pixel_centers, sample, tile_bounds
+from modcruise.basemap import TILE, _bracket, _wraps, pixel_centers, sample, tile_bounds
 from modcruise.grid import GridInfo, Window
 
 
@@ -45,7 +45,9 @@ def tile_intersects(z: int, x: int, y: int, bounds: tuple[float, float, float, f
 def sample_nearest(window: Window, lats: np.ndarray, lons: np.ndarray) -> np.ndarray:
     """The nearest node's value on a lat by lon raster, NaN beyond half a step past the edge."""
     i0, i1, fi, oki = _bracket(window.lat, np.asarray(lats, dtype=float), window.half_dlat, False)
-    j0, j1, fj, okj = _bracket(window.lon, np.asarray(lons, dtype=float), window.half_dlon, False)
+    j0, j1, fj, okj = _bracket(
+        window.lon, np.asarray(lons, dtype=float), window.half_dlon, _wraps(window)
+    )
     i = np.where(fi < 0.5, i0, i1)
     j = np.where(fj < 0.5, j0, j1)
     out = window.z[np.ix_(i, j)].astype(np.float32)

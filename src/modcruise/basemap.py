@@ -173,9 +173,15 @@ def load_window(grid: _Grid, box: Sequence[float] | None = None, stride: int = 1
     if i.size == 0 or j.size == 0:
         return None
     z = _read_nodes(grid, i, j)
+    lon = lon_norm[j]
+    if box is not None and _is_global(lon_norm, grid):
+        # one wrapped node beyond each edge, so a box reaching 180 has no nodata strip there
+        for idx, pad_lon in _wrap_pads(lon_norm, j, stride):
+            z = np.hstack([z, _read_nodes(grid, i, np.array([idx]))])
+            lon = np.append(lon, pad_lon)
     if grid.positive_down:
         z = -z
-    lat, lon = lat_nodes[i], lon_norm[j]
+    lat = lat_nodes[i]
     if lat.size > 1 and lat[0] > lat[-1]:
         lat, z = lat[::-1], z[::-1, :]
     order = np.argsort(lon)
@@ -186,6 +192,38 @@ def load_window(grid: _Grid, box: Sequence[float] | None = None, stride: int = 1
         half_dlat=grid.half_dlat * stride,
         half_dlon=grid.half_dlon * stride,
     )
+
+
+def _is_global(lon_norm: np.ndarray, grid: _Grid) -> bool:
+    return bool(lon_norm.max() - lon_norm.min() + 2.0 * grid.half_dlon >= 360.0 - 1e-6)
+
+
+def _wrap_pads(lon_norm: np.ndarray, j: np.ndarray, stride: int) -> list[tuple[int, float]]:
+    """``(node index, longitude)`` of the node ``stride`` steps beyond each end of ``j``.
+
+    Longitudes are in sorted order around the globe: a pad that wraps past -180 comes back
+    with 360 subtracted, one past 180 with 360 added. A node already in ``j`` is no pad.
+    """
+    n = lon_norm.size
+    order = np.argsort(lon_norm)
+    rank = np.empty(n, dtype=int)
+    rank[order] = np.arange(n)
+    chosen = set(int(x) for x in j)
+    ranks = np.sort(rank[j])
+    pads = []
+    lo = int((ranks[0] - stride) % n)
+    if int(order[lo]) not in chosen:
+        pads.append((int(order[lo]), float(lon_norm[order[lo]]) - (360.0 if lo > ranks[0] else 0.0)))
+    hi = int((ranks[-1] + stride) % n)
+    if int(order[hi]) not in chosen:
+        pads.append((int(order[hi]), float(lon_norm[order[hi]]) + (360.0 if hi < ranks[-1] else 0.0)))
+    return pads
+
+
+def _wraps(window: Window) -> bool:
+    """Whether a window closes the globe, so sampling wraps between its last and first node."""
+    span = window.lon[-1] - window.lon[0] + 2.0 * window.half_dlon
+    return bool(span >= 360.0 - 1e-6)
 
 
 def _bracket(
@@ -232,8 +270,7 @@ def sample(window: Window, lats: np.ndarray, lons: np.ndarray) -> np.ndarray:
     largest weight, so coverage edges stay sharp instead of bleeding NaN.
     """
     # only a window that closes the globe wraps; a regional window ends at its edges
-    span = window.lon[-1] - window.lon[0] + 2.0 * window.half_dlon
-    wrap = bool(span >= 360.0 - 1e-6)
+    wrap = _wraps(window)
     i0, i1, fi, oki = _bracket(window.lat, lats, window.half_dlat, wrap=False)
     j0, j1, fj, okj = _bracket(window.lon, lons, window.half_dlon, wrap=wrap)
     z = window.z
