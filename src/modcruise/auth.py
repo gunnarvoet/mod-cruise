@@ -46,6 +46,26 @@ def verify_password(password: str, hashed: str) -> bool:
     return hmac.compare_digest(candidate, key)
 
 
+def _usable(row) -> bool:
+    """A user row the login path can read: string name and hash, a parseable created date.
+
+    A hand-edited file with a number for a hash or a free-text date is valid TOML, so it
+    passed the parse and raised later in ``verify`` or ``created``, a 500 on login.
+    """
+    if not isinstance(row, dict):
+        return False
+    if not isinstance(row.get("name"), str) or not isinstance(row.get("hash"), str):
+        return False
+    if "created" in row:
+        if not isinstance(row["created"], str):
+            return False
+        try:
+            parse_iso(row["created"])
+        except ValueError:
+            return False
+    return True
+
+
 class Users:
     """The ``users.toml`` file."""
 
@@ -69,10 +89,10 @@ class Users:
                 raise
             self._warn_once(f"users file unusable, nobody can log in: {self.path}: {e}")
             return []
-        kept = [u for u in rows if isinstance(u, dict) and "name" in u and "hash" in u]
+        kept = [u for u in rows if _usable(u)]
         if len(kept) != len(rows):
             n = len(rows) - len(kept)
-            self._warn_once(f"{self.path}: {n} user row(s) without name or hash skipped")
+            self._warn_once(f"{self.path}: {n} user row(s) skipped (name, hash or created bad)")
         return kept
 
     def _warn_once(self, message: str) -> None:

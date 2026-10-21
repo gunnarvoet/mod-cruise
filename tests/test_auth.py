@@ -172,3 +172,22 @@ def test_row_without_hash_is_skipped_and_the_others_still_log_in(tmp_path, caplo
         assert u.names() == ["gunnar"]
     hits = [r.message for r in caplog.records]
     assert len(hits) == 1 and "skipped" in hits[0] and "nobody can log in" not in hits[0]
+
+
+def test_hand_edited_rows_with_wrong_types_are_skipped(tmp_path, caplog):
+    u = Users(tmp_path / "users.toml")
+    u.add("gunnar", "pw")
+    (tmp_path / "users.toml").write_text(
+        (tmp_path / "users.toml").read_text()
+        + '\n[[users]]\nname = "eve"\nhash = 5\n'
+        + '\n[[users]]\nname = "bob"\nhash = "scrypt$n=1,r=1,p=1$AA$AA"\ncreated = "yesterday"\n'
+        + '\n[[users]]\nname = "ann"\nhash = "scrypt$n=16384,r=8,p=1$AA$AA"\n'
+        + 'created = "2026-10-21T10:00:00"\n'
+    )
+    with caplog.at_level("WARNING", logger="modcruise.auth"):
+        assert u.names() == ["gunnar", "ann"]
+        assert u.verify("gunnar", "pw") and not u.verify("eve", "x") and not u.verify("bob", "x")
+        assert u.created("bob") is None and u.created("eve") is None
+        assert u.created("ann") == datetime(2026, 10, 21, 10, tzinfo=UTC)
+    hits = [r.message for r in caplog.records]
+    assert len(hits) == 1 and "2 user row(s) skipped" in hits[0]
