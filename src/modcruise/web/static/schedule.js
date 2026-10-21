@@ -101,7 +101,7 @@ export function renderSchedule(container, state, result, handlers, live = null) 
       el("td", {}, String(n++)),
       el("td", {}, item.name, warnings.length ? el("span", { class: "mark" }, hard ? " ✖" : " ⚠") : null),
       el("td", {}, kindSummary(item, plan.params), moonEl ? " " : "", moonEl),
-      el("td", {}, row ? fmtHours(row.steam_hours) : ""),
+      el("td", { title: row?.leg_free_hours > 0 ? `free ${fmtHours(row.leg_free_hours)} to lose under way: the item before already left` : null }, row ? fmtHours(row.steam_hours) : "", row?.leg_free_hours > 0 ? el("span", { class: "hint" }, ` +${row.leg_free_hours.toFixed(1)}`) : null),
       el("td", { title: row?.idle_hours > 0 ? `then free ${fmtHours(row.idle_hours)} for the fixed arrival after it` : null }, row ? fmtHours(row.work_hours) : "", row?.idle_hours > 0 ? el("span", { class: "hint" }, ` +${row.idle_hours.toFixed(1)}`) : null),
       el("td", {}, row ? fmtTime(row.arrive) : "", late),
       el("td", {}, dropBtn),

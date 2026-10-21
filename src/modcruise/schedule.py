@@ -4,7 +4,8 @@ Lays the plan's items end to end from the first port's departure. Items
 with actual times are frozen; the anchor overrides one item's departure. A
 port with a fixed arrival, and the pinned waypoints before it, are reached no
 earlier than their time: the ship waits at the item before, whose departure
-includes that free time as its ``idle_hours``.
+includes that free time as its ``idle_hours``. An item before that has already
+left cannot wait, and the arriving row's ``leg_free_hours`` is lost under way.
 """
 
 from dataclasses import dataclass, field
@@ -54,6 +55,9 @@ class ScheduleRow:
     #: Free time at this item after its work, waiting for the fixed arrival after it.
     #: The last ``idle_hours`` before ``depart``.
     idle_hours: float = 0.0
+    #: Free time on the leg to this item, when the item before has already left and
+    #: cannot wait: the ship has to lose it under way.
+    leg_free_hours: float = 0.0
 
 
 @dataclass
@@ -62,6 +66,12 @@ class Schedule:
     end: datetime
     allowed_end: datetime | None
     margin_hours: float | None
+
+    @property
+    def start(self) -> datetime:
+        """The first port's departure before any wait there for a fixed arrival."""
+        r = self.rows[0]
+        return r.depart - timedelta(hours=r.idle_hours)
 
 
 def _positions(item: Item) -> tuple[Position | None, Position | None]:
@@ -140,13 +150,21 @@ def fixed_arrivals(plan: Plan) -> tuple[dict[str, datetime], dict[str, str]]:
     return out, notes
 
 
+def _target_name(item: Item) -> str:
+    return "fixed arrival" if isinstance(item, Port) else "pinned time"
+
+
 def late_warning(item: Item, arrive: datetime, target: datetime) -> str | None:
     """The warning for reaching a fixed arrival or pinned time late, if more than slack."""
     if arrive - target <= LATE_SLACK:
         return None
     late = (arrive - target).total_seconds() / 3600.0
-    what = "fixed arrival" if isinstance(item, Port) else "pinned time"
-    return f"late by {late:.1f} h for the {what}"
+    return f"late by {late:.1f} h for the {_target_name(item)}"
+
+
+def leg_free_warning(item: Item, hours: float) -> str:
+    """The warning for free time that has to be lost under way on the leg to ``item``."""
+    return f"early by {hours:.1f} h for the {_target_name(item)}, to lose under way"
 
 
 def compute_schedule(plan: Plan, allowed_end: datetime | None = None) -> Schedule:
@@ -204,6 +222,7 @@ def compute_schedule(plan: Plan, allowed_end: datetime | None = None) -> Schedul
             warnings.append("depth below sea level")
         planned_arrive = cursor_time + timedelta(hours=steam)
         actual = item.actual
+        leg_free = 0.0
 
         if actual.departed is not None:
             arrive = actual.arrived if actual.arrived is not None else planned_arrive
@@ -217,10 +236,13 @@ def compute_schedule(plan: Plan, allowed_end: datetime | None = None) -> Schedul
             arrive = planned_arrive
             target = fixed.get(item.id)
             if target is not None and target - arrive > LATE_SLACK:
-                # wait at the item before; one that already left absorbs it in the leg
+                # wait at the item before; if it already left, the leg has the free time
                 prev = rows[-1]
-                if not prev.frozen:
-                    wait = target - arrive
+                wait = target - arrive
+                if prev.frozen:
+                    leg_free = wait.total_seconds() / 3600.0
+                    warnings.append(leg_free_warning(item, leg_free))
+                else:
                     prev.idle_hours = wait.total_seconds() / 3600.0
                     prev.depart += wait
                 arrive = target
@@ -269,6 +291,7 @@ def compute_schedule(plan: Plan, allowed_end: datetime | None = None) -> Schedul
                 depart=depart,
                 frozen=frozen,
                 warnings=warnings,
+                leg_free_hours=leg_free,
             )
         )
         cursor_time = depart

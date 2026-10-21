@@ -16,7 +16,7 @@ class Budget:
     settle_hours: float = 0.0
     weather_hours: float = 0.0
     idle_hours: float = 0.0
-    """Free time before fixed arrivals."""
+    """Free time before fixed arrivals, waited at an item or lost under way."""
     total_hours: float = 0.0
     """From the first port's departure to the schedule end."""
 
@@ -31,7 +31,7 @@ def compute_budget(schedule: Schedule, plan: Plan) -> Budget:
     b = Budget(steam_hours=0.0)
     for r in schedule.rows:
         b.steam_hours += r.steam_hours
-        b.idle_hours += r.idle_hours
+        b.idle_hours += r.idle_hours + r.leg_free_hours
         if r.kind == "weather":
             b.weather_hours += r.work_hours
         elif r.kind in SETTLED_KINDS:
@@ -40,5 +40,5 @@ def compute_budget(schedule: Schedule, plan: Plan) -> Budget:
         elif r.kind == "tow":
             b.work_hours["tow"] = b.work_hours.get("tow", 0.0) + r.work_hours
     if schedule.rows:
-        b.total_hours = (schedule.end - schedule.rows[0].depart).total_seconds() / 3600.0
+        b.total_hours = (schedule.end - schedule.start).total_seconds() / 3600.0
     return b

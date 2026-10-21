@@ -348,7 +348,7 @@ def test_project_error_without_port():
 @pytest.mark.parametrize(
     ("fixed_hour", "arrive", "warn"),
     [
-        (14, "2027-03-01T14:00", None),
+        (14, "2027-03-01T14:00", "early by 2.0 h for the fixed arrival, to lose under way"),
         (10, "2027-03-01T12:00", "late by 2.0 h for the fixed arrival"),
     ],
 )
@@ -362,4 +362,7 @@ def test_transit_to_fixed_port_keeps_its_time(fixed_hour, arrive, warn):
     now = datetime(2027, 3, 1, 9, tzinfo=UTC)
     r = project(p, c, rec(now, 0.5, 0.0, 10.0), now, None, cfg)  # 30 nm at 10 kn: 12:00
     assert r["eta"].startswith(arrive) and row(r, "p1")["arrive"].startswith(arrive)
-    assert row(r, "p1")["warnings"] == ([] if warn is None else [warn])
+    assert row(r, "p1")["warnings"] == [warn]
+    assert row(r, "p1")["leg_free_hours"] == pytest.approx(
+        2.0 if fixed_hour == 14 else 0.0, abs=0.01
+    )

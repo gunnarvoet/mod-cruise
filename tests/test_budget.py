@@ -44,3 +44,22 @@ def test_budget_free_time_from_fixed_arrival():
     b = compute_budget(s, plan)
     assert b.idle_hours == pytest.approx(s.rows[-2].idle_hours) and b.idle_hours > 0
     assert b.total_hours == pytest.approx(48)
+
+
+def test_budget_counts_free_time_at_first_port_and_on_a_leg():
+    plan = _plan()
+    plan.items = [plan.items[0], plan.items[-1]]
+    plan.items[-1].arrive = T0 + timedelta(hours=48)
+    b = compute_budget(compute_schedule(plan), plan)
+    assert b.idle_hours == pytest.approx(48) and b.total_hours == pytest.approx(48)
+
+    plan = _plan()
+    del plan.items[2]  # the weather block would wait in the station's place
+    plan.items[1].actual = m.Actual(
+        arrived=T0 + timedelta(hours=6), departed=T0 + timedelta(hours=8)
+    )
+    plan.items[-1].arrive = T0 + timedelta(hours=48)
+    s = compute_schedule(plan)
+    b = compute_budget(s, plan)
+    assert s.rows[-1].leg_free_hours > 0
+    assert b.idle_hours == pytest.approx(s.rows[-1].leg_free_hours)

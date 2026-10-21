@@ -229,13 +229,24 @@ def test_rounding_along_pinned_chain_gives_no_free_time():
     assert w1.idle_hours == 0 and end.idle_hours == 0 and end.warnings == []
 
 
-def test_frozen_previous_item_absorbs_the_wait_in_the_leg():
+def test_frozen_previous_item_leaves_free_time_on_the_leg():
     fixed = T0 + timedelta(hours=30)
     stn = _station("s01")
     stn.actual = m.Actual(arrived=T0 + timedelta(hours=6), departed=T0 + timedelta(hours=8))
     s = compute_schedule(_plan(_port("p0", T0), stn, _end_port("p1", fixed)))
     assert s.rows[1].depart == T0 + timedelta(hours=8) and s.rows[1].idle_hours == 0
-    assert s.rows[2].arrive == fixed
+    end = s.rows[2]
+    assert end.arrive == fixed and end.idle_hours == 0
+    assert end.leg_free_hours == pytest.approx(30 - 8 - end.steam_hours, abs=1e-6)
+    assert end.warnings == ["early by 16.0 h for the fixed arrival, to lose under way"]
+
+
+def test_wait_at_first_port_moves_its_departure_and_keeps_the_start():
+    fixed = T0 + timedelta(hours=40)
+    s = compute_schedule(_plan(_port("p0", T0), _end_port("p1", fixed)))
+    p0, end = s.rows
+    assert p0.arrive == T0 and p0.depart == fixed and p0.idle_hours == pytest.approx(40)
+    assert s.start == T0 and end.arrive == fixed
 
 
 def test_fixed_port_arrival_late_warns_and_keeps_computed_time():

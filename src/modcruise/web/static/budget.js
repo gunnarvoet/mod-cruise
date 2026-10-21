@@ -63,7 +63,7 @@ export function renderBudget(container, result, onClose) {
 
   const wrap = el("div", { class: "budget" });
   const rows = result.rows;
-  const t0 = dayStartUtc(rows[0].depart);
+  const t0 = dayStartUtc(new Date(rows[0].depart).getTime() - rows[0].idle_hours * 3_600_000);
   const tEnd = new Date(result.end).getTime();
   const moonByDay = new Map((result.moon?.by_day ?? []).map((m) => [m.date, m]));
   for (let day = t0; day <= tEnd; day += DAY_MS) {

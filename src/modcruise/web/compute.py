@@ -42,7 +42,7 @@ def _moon(schedule: Schedule) -> dict:
     by_item = {r.item_id: asdict(moon.info(r.arrive.date())) for r in schedule.rows}
     by_day = []
     if schedule.rows:
-        day = schedule.rows[0].depart.astimezone(UTC).date()
+        day = schedule.start.astimezone(UTC).date()
         last = schedule.end.astimezone(UTC).date()
         while day <= last:
             by_day.append({"date": day.isoformat(), **asdict(moon.info(day))})
@@ -93,7 +93,7 @@ def _daylight(schedule: Schedule, min_elevation: float) -> dict:
         return _position_at(schedule, t)
 
     out = {}
-    day = datetime.combine(schedule.rows[0].depart.astimezone(UTC).date(), datetime.min.time(), UTC)
+    day = datetime.combine(schedule.start.astimezone(UTC).date(), datetime.min.time(), UTC)
     last = schedule.end.astimezone(UTC)
     while day <= last:
         out[day.date().isoformat()] = {
