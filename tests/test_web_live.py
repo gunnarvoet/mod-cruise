@@ -401,3 +401,23 @@ async def test_version_watcher_skips_the_rebuild_the_save_route_already_did(
     kinds = [q.get_nowait()["event"] for _ in range(q.qsize())]
     assert kinds == ["projection", "version"]  # one rebuild, not two
     task.cancel()
+
+
+def test_rebuild_keeps_an_early_sailing(fake_live, ship_cruise_dir):
+    # the plan departs p0 at 08:00; the ship is at the dock at 06:00 and sails at 07:00
+    day = datetime(2027, 3, 1, tzinfo=UTC)
+    for k in range(0, 60, 10):
+        t = day + timedelta(hours=6, minutes=k)
+        fake_live.clock.set_now(t)
+        fake_live.on_record(rec(t, 0.001, 0.001, 0.0), t)  # at the dock, slow: no departure
+    assert "p0" not in fake_live.cursor.inferred
+    sailed = day + timedelta(hours=7)
+    for k in range(0, 60, 10):
+        t = sailed + timedelta(minutes=k)
+        fake_live.clock.set_now(t)
+        fake_live.on_record(rec(t, 0.2 + k / 600, 0.2, 9.0), t)  # clear of the port, under way
+    assert fake_live.cursor.inferred["p0"].departed == sailed
+    fake_live.clock.set_now(day + timedelta(hours=8, minutes=30))
+    fake_live.on_plan_changed()  # a save after the planned departure
+    assert fake_live.cursor.inferred["p0"].departed == sailed
+    assert fake_live.rebuild_since(fake_live.plan) == day + timedelta(hours=8) - timedelta(hours=24)

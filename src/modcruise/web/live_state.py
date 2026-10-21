@@ -25,6 +25,7 @@ from modcruise.web.events import watch_current
 log = logging.getLogger("modcruise.live")
 
 REBUILD_FALLBACK_HOURS = 48
+EARLY_SAILING_HOURS = 24  # how far before the planned departure the rebuild reads the log
 """How far back the cursor rebuild reads the log when the plan gives no later anchor."""
 QUEUE_SIZE = 256
 """Events a slow subscriber may fall behind by before its oldest position events are dropped."""
@@ -255,16 +256,19 @@ class LiveState:
     def rebuild_since(self, plan: Plan) -> datetime:
         """Where the cursor rebuild starts reading the log.
 
-        The latest editor-set actual time in the plan, else the first port's departure,
-        else `REBUILD_FALLBACK_HOURS` back. Never only the current UTC day: a save after
-        midnight would otherwise infer every arrival at 00:00.
+        The latest editor-set actual time in the plan, else `EARLY_SAILING_HOURS` before
+        the first port's departure, else `REBUILD_FALLBACK_HOURS` back. Never only the
+        current UTC day: a save after midnight would otherwise infer every arrival at 00:00.
+        The margin keeps a sailing before the planned time: a rebuild that started at the
+        planned departure moved the inferred departure to the first fix after it and
+        changed every delta.
         """
         times = [t for it in plan.items for t in (it.actual.arrived, it.actual.departed) if t]
         if times:
             return max(times)
         first = plan.items[0] if plan.items else None
         if isinstance(first, Port) and first.depart is not None:
-            return first.depart
+            return first.depart - timedelta(hours=EARLY_SAILING_HOURS)
         return self.clock.now() - timedelta(hours=REBUILD_FALLBACK_HOURS)
 
     def on_plan_changed(self) -> None:
