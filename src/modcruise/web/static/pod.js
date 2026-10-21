@@ -84,14 +84,31 @@ for (const b of document.querySelectorAll("[data-coords]")) {
     load();
   });
 }
-let saving = Promise.resolve();
+// The save's outcome goes to #notes-status, so a lost session or a dead server
+// never leaves the printout looking saved. `saving` never rejects.
+const notesStatus = document.getElementById("notes-status");
+let saving = Promise.resolve(null);
 notes.addEventListener("blur", () => {
   saving = fetch("/api/pod/notes", {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ day, notes: notes.value }),
-  });
-  document.getElementById("notes-print").textContent = notes.value;
+  })
+    .then((response) => {
+      if (response.ok) {
+        notesStatus.textContent = "";
+        document.getElementById("notes-print").textContent = notes.value;
+      } else if (response.status === 401) {
+        notesStatus.textContent = "notes not saved: login required";
+      } else {
+        notesStatus.textContent = `notes not saved: HTTP ${response.status}`;
+      }
+      return response;
+    })
+    .catch((e) => {
+      notesStatus.textContent = `notes not saved: ${e.message}`;
+      return null;
+    });
 });
 document.getElementById("item-notes").addEventListener("click", () => {
   itemNotes = !itemNotes;
