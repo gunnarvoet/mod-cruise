@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { createLiveState, createTrackBuffer, isTypingIn, shouldDeferRender } from "../../src/modcruise/web/static/live.js";
+import { ageLine, createLiveState, createTrackBuffer, isTypingIn, shouldDeferRender } from "../../src/modcruise/web/static/live.js";
 
 const REC = { time: "2025-10-26T14:32:07Z", lat: 32, lon: -16, sog_kn: 9.8, cog: 284.5, heading: 285, depth_m: null, source: "underway:x.gps" };
 
@@ -119,4 +119,34 @@ test("only text entry defers a render, not a focused button", () => {
   assert.equal(isTypingIn(check, [panel]), false);
   assert.equal(isTypingIn(outside, [panel]), false);
   assert.equal(isTypingIn(null, [panel]), false);
+});
+
+test("age line shows the feed error beside a fix age", () => {
+  assert.deepEqual(ageLine({ ageS: 420, stale: true, feedError: "replay ended", feedLabel: "replay" }), {
+    text: "last fix 7 min ago · feed error: replay ended",
+    cls: "age stale",
+  });
+  assert.deepEqual(ageLine({ ageS: 5, stale: false, feedError: "socket closed", feedLabel: "udp" }), {
+    text: "fix 5 s ago · feed error: socket closed",
+    cls: "age stale",
+  });
+});
+
+test("age line without a fix names the error, the feed, or no feed", () => {
+  assert.deepEqual(ageLine({ ageS: null, stale: false, feedError: "bind failed", feedLabel: "udp" }), {
+    text: "feed error: bind failed",
+    cls: "age stale",
+  });
+  assert.deepEqual(ageLine({ ageS: null, stale: false, feedError: null, feedLabel: "udp 10110" }), {
+    text: "waiting for udp 10110",
+    cls: "age dim",
+  });
+  assert.deepEqual(ageLine({ ageS: null, stale: false, feedError: null, feedLabel: undefined }), {
+    text: "no position feed",
+    cls: "age dim",
+  });
+  assert.deepEqual(ageLine({ ageS: 5, stale: false, feedError: null, feedLabel: "udp" }), {
+    text: "fix 5 s ago",
+    cls: "age dim",
+  });
 });

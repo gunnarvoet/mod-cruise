@@ -3,7 +3,7 @@
 
 import { api } from "./api.js";
 import { createMap } from "./map.js";
-import { attachLive, createLiveState, formatAge } from "./live.js";
+import { ageLine, attachLive, createLiveState } from "./live.js";
 import { formatLat, formatLon } from "./geo.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
 import { installColumns } from "./columns.js";
@@ -161,19 +161,15 @@ function workSummary(item) {
 function renderClock() {
   const nowIso = live.nowIso();
   $("clock").textContent = `${hhmmss(nowIso)} UTC${local(nowIso)}`;
-  const age = live.ageS();
   const ageEl = $("age");
-  if (age == null) {
-    ageEl.textContent = live.feedError
-      ? `feed error: ${live.feedError}`
-      : live.feed
-        ? `waiting for ${live.feed.label}`
-        : "no position feed";
-    ageEl.className = live.feedError ? "age stale" : "age dim";
-  } else {
-    ageEl.textContent = live.stale() ? `last fix ${formatAge(age)} ago` : `fix ${formatAge(age)} ago`;
-    ageEl.className = live.stale() ? "age stale" : "age dim";
-  }
+  const line = ageLine({
+    ageS: live.ageS(),
+    stale: live.stale(),
+    feedError: live.feedError,
+    feedLabel: live.feed?.label,
+  });
+  ageEl.textContent = line.text;
+  ageEl.className = line.cls;
   const proj = live.projection;
   if (proj?.state === "transit" && proj.eta && !live.stale()) {
     $("countdown").textContent = countdownText(Date.parse(proj.eta) - live.now().getTime());

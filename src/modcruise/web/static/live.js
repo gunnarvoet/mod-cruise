@@ -180,6 +180,19 @@ export function formatAge(seconds) {
   return `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min`;
 }
 
+// The ship page's age line: the fix age, or the reason there is none. A feed error
+// after a fix is shown beside the age, so a dead socket is not read as a slow feed.
+export function ageLine({ ageS, stale, feedError, feedLabel }) {
+  const error = feedError ? `feed error: ${feedError}` : "";
+  if (ageS == null) {
+    if (error) return { text: error, cls: "age stale" };
+    return { text: feedLabel ? `waiting for ${feedLabel}` : "no position feed", cls: "age dim" };
+  }
+  const age = `${stale ? "last fix" : "fix"} ${formatAge(ageS)} ago`;
+  if (error) return { text: `${age} · ${error}`, cls: "age stale" };
+  return { text: age, cls: stale ? "age stale" : "age dim" };
+}
+
 // Draw the live state on a map handle: ship marker, track, follow, and the stale
 // banner in a dedicated element. Returns { stop() }.
 export function attachLive(handle, live, { banner, feedLabel, refetchS = 300 } = {}) {
