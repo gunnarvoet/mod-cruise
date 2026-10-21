@@ -3,9 +3,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import xarray as xr
 
 from modcruise import cli
 from modcruise.basemap import (
+    BOX_MARGIN_DEG,
     build,
     colormap_stops,
     decode_terrain_rgb,
@@ -305,3 +307,72 @@ def test_default_box_without_a_regional_grid_is_a_grid_error(tmp_path, grid_file
     c = Cruise.init(tmp_path / "g", cfg)
     with pytest.raises(GridError):
         default_box(c.bathymetry)
+
+
+def _grid_file(tmp_path, name, lon, value):
+    lat = np.arange(-20.0, -18.99, 0.5)
+    z = np.full((lat.size, lon.size), value)
+    p = tmp_path / f"{name}.nc"
+    xr.Dataset({"z": (("lat", "lon"), z)}, coords={"lat": lat, "lon": lon}).to_netcdf(p)
+    return p
+
+
+def _bathy_with(tmp_path, grid_file_global, lon, value=-500.0):
+    reg = _grid_file(tmp_path, "reg", lon, value)
+    return Bathymetry.from_specs(
+        [GridSpec(name="reg", path=reg), GridSpec(name="glob", path=grid_file_global, global_=True)],
+        root=tmp_path,
+    )
+
+
+def test_default_box_for_a_grid_ending_at_180(tmp_path, grid_file_global):
+    b = _bathy_with(tmp_path, grid_file_global, np.arange(170.0, 180.01, 1.0))
+    west, east, south, north = default_box(b)
+    assert west == pytest.approx(170 - BOX_MARGIN_DEG)
+    assert east == pytest.approx(180 + BOX_MARGIN_DEG)
+    assert len(tiles_for_box([west, east, south, north], 7)) < 100
+
+
+def test_grid_ending_at_180_renders_inside_its_span_only(tmp_path, grid_file_global):
+    from modcruise.basemap import TileCache, load_window
+
+    b = _bathy_with(tmp_path, grid_file_global, np.arange(170.0, 180.01, 1.0))
+    reg, glob = b._grids
+    w = load_window(reg, None)
+    assert w.lon[0] == 170.0 and w.lon[-1] == 180.0 and np.all(np.diff(w.lon) == 1.0)
+    # whole-grid windows, as build() loads them: render_tile's own per-tile windows would
+    # mask the smear, since a tile box far from 180 selects no regional node at all
+    cache = TileCache([w], load_window(glob, None), None)
+    for lon, expected in [(177.0, -500.0), (20.0, -3000.0)]:
+        (x, y) = tiles_for_box([lon, lon, -19.5, -19.5], 3)[0]
+        tile = render_tile(b, 3, x, y, regional=True, cache=cache)
+        lats, lons = pixel_centers(3, x, y)
+        i, j = _px(lats, lons, -19.5, lon)
+        assert tile[i, j] == pytest.approx(expected)
+
+
+def test_grid_at_the_western_edge_is_unchanged(tmp_path, grid_file_global):
+    from modcruise.basemap import _unwrapped_lons
+
+    b = _bathy_with(tmp_path, grid_file_global, np.arange(-180.0, -169.99, 1.0))
+    assert np.array_equal(_unwrapped_lons(b._grids[0]), np.arange(-180.0, -169.99, 1.0))
+
+
+def test_grid_crossing_180_is_refused(tmp_path, grid_file_global):
+    from modcruise.grid import GridError
+
+    b = _bathy_with(tmp_path, grid_file_global, np.arange(175.0, 185.01, 1.0))
+    with pytest.raises(GridError, match="crosses the antimeridian"):
+        default_box(b)
+
+
+def test_box_window_from_a_global_grid_has_no_seam_at_180(grid_file_global, tmp_path):
+    from modcruise.basemap import load_window, sample
+
+    b = Bathymetry.from_specs(
+        [GridSpec(name="glob", path=grid_file_global, global_=True)], root=tmp_path
+    )
+    w = load_window(b._grids[0], [160.0, 180.0, -10.0, 10.0])
+    assert w.lon[-1] == pytest.approx(180.0)  # the -180 node, wrapped to the east
+    assert not np.isnan(sample(w, np.array([0.0]), np.array([179.9]))[0, 0])
+    assert sample(w, np.array([0.0]), np.array([179.9]))[0, 0] == pytest.approx(-3000.0)

@@ -130,10 +130,37 @@ def _read_nodes(grid: _Grid, i: np.ndarray, j: np.ndarray) -> np.ndarray:
     return out
 
 
+def _unwrapped_lons(grid: _Grid) -> np.ndarray:
+    """The grid's longitude nodes in one contiguous frame, in the grid's node order.
+
+    Nodes are normalized to [-180, 180). A regional grid whose nodes reach 180 then has
+    its 180 node at -180, far from the rest: those nodes (at or below the big gap) get 360
+    added back, so a grid stored 170 to 180 stays 170 to 180. A grid that crosses 180 is
+    refused: every tile, cover, and window would need the frame beyond 180.
+    """
+    norm = np.array([geo.normalize_lon(v) for v in grid.lon_nodes], dtype=float)
+    step = grid.half_dlon * 2.0
+    if norm.size < 2 or step <= 0:
+        return norm
+    s = np.sort(norm)
+    gaps = np.diff(s)
+    k = int(gaps.argmax())
+    if gaps[k] <= 3.0 * step:
+        return norm
+    out = norm.copy()
+    out[out <= s[k]] += 360.0
+    if out.max() > 180.0 + grid.half_dlon * (1 + 1e-9):
+        raise GridError(
+            f"{grid.name}: regional grid crosses the antimeridian; the basemap builder "
+            "supports grids ending at 180 but not crossing it"
+        )
+    return out
+
+
 def load_window(grid: _Grid, box: Sequence[float] | None = None, stride: int = 1) -> Window | None:
     """Read the nodes of a grid inside a box, every ``stride``-th one, as elevation."""
     lat_nodes = grid.lat_nodes
-    lon_norm = np.array([geo.normalize_lon(v) for v in grid.lon_nodes])
+    lon_norm = _unwrapped_lons(grid)
     if box is None:
         i = np.arange(0, lat_nodes.size, stride)
         j = np.arange(0, lon_norm.size, stride)
@@ -310,7 +337,7 @@ def default_box(bathy: Bathymetry) -> list[float]:
     regs, _ = _grids(bathy)
     if not regs:
         raise GridError("no regional grid to take the basemap box from; set basemap.box")
-    lons = np.concatenate([[geo.normalize_lon(v) for v in g.lon_nodes] for g in regs])
+    lons = np.concatenate([_unwrapped_lons(g) for g in regs])
     lats = np.concatenate([g.lat_nodes for g in regs])
     m = BOX_MARGIN_DEG
     west, east = float(lons.min()) - m, float(lons.max()) + m
