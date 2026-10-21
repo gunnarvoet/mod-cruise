@@ -359,6 +359,7 @@ const versionHandlers = {
     renderVersions($("versions-panel"), cruise, ui, versionHandlers);
   },
   async open(version) {
+    if (!confirmLeave(`Open v${version} read-only?`)) return;
     const plan = await api.getPlan(version);
     ui.viewing = version;
     state.readOnly = true;
@@ -406,7 +407,7 @@ async function saveWith(message, force) {
   } catch (e) {
     if (e.status === 409) {
       banner(`A newer version (v${e.body.current_version}) is on disk.`, 0, [
-        ["reload it (your draft stays)", () => loadCurrent({ keepDraft: true })],
+        ["reload it (your draft is offered again)", () => loadCurrent()],
         ["force save", () => saveWith(message, true)],
       ]);
     } else {
@@ -415,13 +416,41 @@ async function saveWith(message, force) {
   }
 }
 
-async function loadCurrent({ keepDraft = false } = {}) {
+// Unsaved edits are never thrown away by a load: the draft stays in storage and is
+// offered again once the current version is on screen.
+function confirmLeave(question) {
+  if (!state.dirty) return true;
+  return window.confirm(`Your unsaved edits stay as a draft and are offered again here. ${question}`);
+}
+
+async function loadCurrent() {
+  if (!confirmLeave("Load the current version?")) return;
   const plan = await api.getPlan();
   ui.viewing = null;
   state.readOnly = false;
-  if (!keepDraft) state.clearDraft();
   state.load(plan);
   hideBanner();
+  offerDraft(plan);
+}
+
+// The restore-or-discard banner for a stored draft, shown at boot and after a load.
+function offerDraft(plan) {
+  const draft = state.draft();
+  if (!draft?.plan) return;
+  const newer = draft.baseVersion !== plan.meta?.version;
+  const text = newer
+    ? `An unsaved draft based on v${draft.baseVersion} from ${draft.savedAt.slice(0, 16).replace("T", " ")} exists; the current version is v${plan.meta?.version}.`
+    : `An unsaved draft from ${draft.savedAt.slice(0, 16).replace("T", " ")} exists.`;
+  banner(text, 0, [
+    ["restore the draft", () => {
+      state.restoreDraft();
+      hideBanner();
+    }],
+    ["discard it", () => {
+      state.clearDraft();
+      state.load(plan);
+    }],
+  ]);
 }
 
 function banner(text, ms = 0, buttons = []) {
@@ -450,24 +479,8 @@ window.banner = banner;
 
 async function boot() {
   const plan = await api.getPlan();
-  const draft = state.draft();
-  if (draft?.plan) {
-    const newer = draft.baseVersion !== plan.meta?.version;
-    const text = newer
-      ? `An unsaved draft based on v${draft.baseVersion} from ${draft.savedAt.slice(0, 16).replace("T", " ")} exists; the current version is v${plan.meta?.version}.`
-      : `An unsaved draft from ${draft.savedAt.slice(0, 16).replace("T", " ")} exists.`;
-    banner(text, 0, [
-      ["restore the draft", () => {
-        state.restoreDraft();
-        hideBanner();
-      }],
-      ["discard it", () => {
-        state.clearDraft();
-        state.load(plan);
-      }],
-    ]);
-  }
   state.load(plan);
+  offerDraft(plan);
 }
 
 api.events({
