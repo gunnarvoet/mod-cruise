@@ -3,7 +3,7 @@
 
 import { api } from "./api.js";
 import { createMap } from "./map.js";
-import { ageLine, attachLive, createLiveState } from "./live.js";
+import { ageLine, attachLive, createLiveState, leavingFirstPort } from "./live.js";
 import { formatLat, formatLon } from "./geo.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
 import { installColumns } from "./columns.js";
@@ -173,9 +173,9 @@ function renderClock() {
   const proj = live.projection;
   if (proj?.state === "transit" && proj.eta && !live.stale()) {
     $("countdown").textContent = countdownText(Date.parse(proj.eta) - live.now().getTime());
-  } else if (proj?.state === "transit" && !proj.eta && proj.target_id) {
+  } else if (leavingFirstPort(proj, plan)) {
     const row = proj.rows.find((r) => r.item_id === proj.target_id);
-    if (row?.kind === "port") $("countdown").textContent = countdownText(Date.parse(row.depart) - live.now().getTime());
+    if (row) $("countdown").textContent = countdownText(Date.parse(row.depart) - live.now().getTime());
   }
 }
 
@@ -242,7 +242,7 @@ function render() {
   } else {
     $("next").textContent = `Next: ${target.name} · ${workSummary(target)}`;
     const row = proj.rows.find((r) => r.item_id === target.id);
-    if (proj.state === "transit" && target.kind === "port" && row && !proj.eta) {
+    if (leavingFirstPort(proj, plan) && row) {
       // the first port: count down to its departure
       $("next").textContent = `Next: leave ${target.name}`;
       cd.textContent = countdownText(Date.parse(row.depart) - live.now().getTime());

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { ageLine, createLiveState, createTrackBuffer, isTypingIn, shouldDeferRender } from "../../src/modcruise/web/static/live.js";
+import { ageLine, createLiveState, createTrackBuffer, isTypingIn, leavingFirstPort, shouldDeferRender } from "../../src/modcruise/web/static/live.js";
 
 const REC = { time: "2025-10-26T14:32:07Z", lat: 32, lon: -16, sog_kn: 9.8, cog: 284.5, heading: 285, depth_m: null, source: "underway:x.gps" };
 
@@ -149,4 +149,14 @@ test("age line without a fix names the error, the feed, or no feed", () => {
     text: "fix 5 s ago",
     cls: "age dim",
   });
+});
+
+test("leaving the first port is keyed on the plan's first item, not on a missing eta", () => {
+  const plan = { items: [{ id: "p0", kind: "port" }, { id: "s1", kind: "station" }, { id: "p1", kind: "port" }] };
+  assert.equal(leavingFirstPort({ state: "transit", eta: null, target_id: "p0" }, plan), true);
+  assert.equal(leavingFirstPort({ state: "transit", eta: null, target_id: "p1" }, plan), false);
+  assert.equal(leavingFirstPort({ state: "transit", eta: "2027-03-01T10:00:00Z", target_id: "p0" }, plan), false);
+  assert.equal(leavingFirstPort({ state: "on_station", eta: null, target_id: "p0" }, plan), false);
+  assert.equal(leavingFirstPort(null, plan), false);
+  assert.equal(leavingFirstPort({ state: "transit", eta: null, target_id: "p0" }, null), false);
 });

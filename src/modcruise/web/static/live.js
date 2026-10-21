@@ -193,6 +193,15 @@ export function ageLine({ ageS, stale, feedError, feedLabel }) {
   return { text: age, cls: stale ? "age stale" : "age dim" };
 }
 
+// Whether the ship page counts down to the first port's departure: the projection
+// targets the plan's first item, a port, in transit. A missing eta alone is not the
+// sign; the projection leaves eta null for every transit target while there is no fix.
+export function leavingFirstPort(proj, plan) {
+  if (proj?.state !== "transit" || proj.eta || proj.target_id == null) return false;
+  const first = plan?.items?.[0];
+  return first?.kind === "port" && first.id === proj.target_id;
+}
+
 // Draw the live state on a map handle: ship marker, track, follow, and the stale
 // banner in a dedicated element. Returns { stop() }.
 export function attachLive(handle, live, { banner, feedLabel, refetchS = 300 } = {}) {
