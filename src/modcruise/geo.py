@@ -195,7 +195,7 @@ def parse_coord(text: str) -> float:
             raise ValueError(f"fractional degrees with minutes: {text!r}")
         if not 0.0 <= minutes < 60.0:
             raise ValueError(f"minutes out of range: {text!r}")
-    sign = -1.0 if deg < 0 else 1.0
+    sign = -1.0 if m.group(1).startswith("-") else 1.0  # "-0 30" keeps its sign
     value = abs(deg) + minutes / 60.0
     if m.group(3) is not None:
         sign = sign * _HEMI[m.group(3)]

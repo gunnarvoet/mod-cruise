@@ -79,6 +79,7 @@ def test_format_lon_decimal_negative():
         ("028 40.10 W", -28.668333),
         ("-28.6683", -28.6683),
         ("28.5 S", -28.5),
+        ("-0 30", -0.5),
     ],
 )
 def test_parse_coord(text, value):
