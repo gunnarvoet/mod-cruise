@@ -114,6 +114,7 @@ class LiveState:
         self.plan_version: int | None = None
         self.projection: dict = {}
         self._last_logged: datetime | None = None
+        self._log_error: str | None = None  # the last log-write failure, logged once
         self._subscribers: list[asyncio.Queue] = []
         self.on_plan_changed()
 
@@ -199,8 +200,11 @@ class LiveState:
             try:
                 append_record(self.track_dir, rec)
                 self._last_logged = rec.time
+                self._log_error = None
             except OSError as e:  # full disk, read-only mount: the fix still moves the cursor
-                log.exception("position log not written")
+                if str(e) != self._log_error:
+                    log.exception("position log not written")
+                    self._log_error = str(e)
                 self.feed_error = f"position log not written: {e}"
         changed = self.plan is not None and self.cursor.update(self.plan, rec, self.clock.now())
         if changed or first:

@@ -205,3 +205,14 @@ def test_versions_lists_a_version_that_fails_todays_validation(tmp_path):
     data["meta"]["version"] = 2
     (tmp_path / "c" / "plan" / "v0002.json").write_text(json.dumps(data))
     assert [v.version for v in c.versions()] == [1, 2]
+
+
+def test_empty_current_file_is_an_error_in_both_readers(tmp_path):
+    from modcruise.web.events import _read_current
+
+    c = Cruise.init(tmp_path / "c", CFG)
+    (tmp_path / "c" / "plan" / "current").write_text("")
+    with pytest.raises(ValueError, match="empty"):
+        c._current_version()
+    with pytest.raises(ValueError, match="empty"):
+        _read_current(tmp_path / "c" / "plan")

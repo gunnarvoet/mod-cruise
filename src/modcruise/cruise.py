@@ -185,7 +185,10 @@ class Cruise:
         f = self._plan_dir / "current"
         if not f.exists():
             return None
-        return int(f.read_text().strip()[1:])
+        text = f.read_text().strip()
+        if not text:
+            raise ValueError("plan/current is empty")
+        return int(text[1:])
 
     def versions(self) -> list[PlanMeta]:
         """Metadata of every saved version, ascending.

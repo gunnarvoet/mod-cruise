@@ -132,3 +132,19 @@ def test_sessions_issued_before_the_account_was_created_are_rejected(
     ship_client.cookies.clear()
     ship_client.post("/login", data={"name": "gunnar", "password": "pw", "next": "/edit"})
     assert ship_client.post("/api/plan/save", json=body).status_code == 200
+
+
+def test_corrupt_users_file_rejects_instead_of_500(ship_client, ship_cruise_dir, plan_json):
+    Users(ship_cruise_dir / "users.toml").add("gunnar", "pw")
+    ship_client.post("/login", data={"name": "gunnar", "password": "pw", "next": "/edit"})
+    (ship_cruise_dir / "users.toml").write_text("[[users]\nname = \n")
+    body = {"plan": plan_json, "message": "m"}
+    assert ship_client.post("/api/plan/save", json=body).status_code == 401
+    r = ship_client.post("/login", data={"name": "gunnar", "password": "pw", "next": "/edit"})
+    assert r.status_code == 401 and "wrong name or password" in r.text
+    import tomllib
+
+    before = (ship_cruise_dir / "users.toml").read_bytes()
+    with pytest.raises(tomllib.TOMLDecodeError):
+        Users(ship_cruise_dir / "users.toml").add("eve", "pw")
+    assert (ship_cruise_dir / "users.toml").read_bytes() == before

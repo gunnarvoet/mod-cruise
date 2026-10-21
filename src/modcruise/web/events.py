@@ -13,7 +13,9 @@ def _read_current(plan_dir: Path) -> int | None:
     if not f.exists():
         return None
     text = f.read_text().strip()
-    return int(text[1:]) if text else None
+    if not text:
+        raise ValueError("plan/current is empty")
+    return int(text[1:])
 
 
 async def watch_current(plan_dir: Path, interval: float = 1.0) -> AsyncIterator[dict]:

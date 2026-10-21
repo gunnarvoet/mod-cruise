@@ -8,6 +8,7 @@ them with a secret kept in ``session.key`` beside ``users.toml``.
 import base64
 import hashlib
 import hmac
+import logging
 import os
 import tomllib
 from datetime import UTC, datetime
@@ -15,6 +16,8 @@ from pathlib import Path
 
 from modcruise.cruise import _write_toml
 from modcruise.feed import iso_z, parse_iso
+
+log = logging.getLogger("modcruise.auth")
 
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 16384, 8, 1
 
@@ -48,12 +51,33 @@ class Users:
 
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
+        self._bad: str | None = None  # the last unreadable-file message, logged once
 
-    def _load(self) -> list[dict]:
+    def _load(self, strict: bool = False) -> list[dict]:
+        """The user rows. Unreadable file: raise when ``strict``, else no users (nobody logs in).
+
+        ``add`` and ``remove`` load strictly so a corrupt file is never rewritten
+        from an empty table. Rows without ``name`` and ``hash`` are skipped.
+        """
         if not self.path.exists():
             return []
-        with open(self.path, "rb") as f:
-            return list(tomllib.load(f).get("users", []))
+        try:
+            with open(self.path, "rb") as f:
+                rows = list(tomllib.load(f).get("users", []))
+        except (tomllib.TOMLDecodeError, OSError) as e:
+            if strict:
+                raise
+            self._warn_once(f"{self.path}: {e}")
+            return []
+        kept = [u for u in rows if isinstance(u, dict) and "name" in u and "hash" in u]
+        if len(kept) != len(rows):
+            self._warn_once(f"{self.path}: {len(rows) - len(kept)} row(s) without name and hash")
+        return kept
+
+    def _warn_once(self, message: str) -> None:
+        if message != self._bad:
+            log.warning("users file unusable, nobody can log in: %s", message)
+            self._bad = message
 
     def _save(self, users: list[dict]) -> None:
         _write_toml({"users": users}, self.path)
@@ -62,7 +86,7 @@ class Users:
         return [u["name"] for u in self._load()]
 
     def add(self, name: str, password: str) -> None:
-        users = self._load()
+        users = self._load(strict=True)
         if any(u["name"] == name for u in users):
             raise ValueError(f"user {name!r} exists")
         users.append(
@@ -71,7 +95,7 @@ class Users:
         self._save(users)
 
     def remove(self, name: str) -> None:
-        users = self._load()
+        users = self._load(strict=True)
         kept = [u for u in users if u["name"] != name]
         if len(kept) == len(users):
             raise ValueError(f"no user {name!r}")

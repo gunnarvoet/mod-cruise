@@ -320,3 +320,21 @@ def test_log_write_failure_keeps_the_cursor_moving(fake_live, monkeypatch):
     kinds = [q.get_nowait()["event"] for _ in range(q.qsize())]
     assert "position" in kinds
     assert fake_live.snapshot()["feed"]["error"] == fake_live.feed_error
+    assert fake_live._last_logged is None  # the write is retried on the next fix
+    fake_live.on_record(rec(t + timedelta(seconds=20), 0.2, 0.2, 9.0), t)
+    assert "No space left" in fake_live.feed_error
+    monkeypatch.undo()
+    fake_live.on_record(rec(t + timedelta(seconds=40), 0.3, 0.3, 9.0), t)
+    assert fake_live.feed_error is None and fake_live._last_logged is not None
+
+
+def test_log_write_failure_is_logged_once_per_message(fake_live, monkeypatch, caplog):
+    def boom(track_dir, rec):
+        raise OSError("[Errno 28] No space left on device")
+
+    monkeypatch.setattr("modcruise.web.live_state.append_record", boom)
+    t = datetime(2027, 3, 1, 10, tzinfo=UTC)
+    with caplog.at_level("ERROR", logger="modcruise.live"):
+        for k in range(5):
+            fake_live.on_record(rec(t + timedelta(seconds=20 * k), 0.1 * k, 0.1, 9.0), t)
+    assert sum("position log not written" in r.message for r in caplog.records) == 1
