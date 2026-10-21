@@ -83,6 +83,23 @@ def feed_label(cfg: FeedConfig | None) -> str | None:
 FeedFactory = Callable[[], AsyncIterator[PositionRecord]]
 
 
+POSITION_SEND_INTERVAL_S = 1.0
+
+
+def send_position(data: dict, last_sent: float | None, now: float) -> bool:
+    """Whether the events route sends this position event to a client.
+
+    Fixes are sent at most once per `POSITION_SEND_INTERVAL_S`; a fix within that
+    interval of the last one sent is dropped, the next one shows the ship moved. The
+    event that reports a feed failure is the last of its burst and would be dropped
+    with it, so the page kept reading "last fix 7 min ago" with no cause. It is sent
+    whatever the clock says.
+    """
+    if data.get("feed_error"):
+        return True
+    return last_sent is None or now - last_sent >= POSITION_SEND_INTERVAL_S
+
+
 def _drop_oldest(q: asyncio.Queue) -> None:
     """Make room in a full queue: the oldest position event goes, else the oldest event.
 

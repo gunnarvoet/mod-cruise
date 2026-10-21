@@ -421,3 +421,15 @@ def test_rebuild_keeps_an_early_sailing(fake_live, ship_cruise_dir):
     fake_live.on_plan_changed()  # a save after the planned departure
     assert fake_live.cursor.inferred["p0"].departed == sailed
     assert fake_live.rebuild_since(fake_live.plan) == day + timedelta(hours=8) - timedelta(hours=24)
+
+
+def test_position_throttle_never_drops_a_feed_error():
+    from modcruise.web.live_state import send_position
+
+    # a burst of fixes: the first goes, the next within a second is held back
+    assert send_position({"record": {}, "feed_error": None}, last_sent=None, now=10.0) is True
+    assert send_position({"record": {}, "feed_error": None}, last_sent=10.0, now=10.3) is False
+    assert send_position({"record": {}, "feed_error": None}, last_sent=10.0, now=11.0) is True
+    # the event that reports the feed failure is the last of the burst: it always goes
+    ended = {"record": {}, "feed_error": "replay ended"}
+    assert send_position(ended, last_sent=10.0, now=10.3) is True

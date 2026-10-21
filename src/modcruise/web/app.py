@@ -36,7 +36,7 @@ from modcruise.models import Plan
 from modcruise.pod import heading, plan_of_day, to_latex
 from modcruise.schedule import ScheduleError
 from modcruise.web.compute import compute_response, iso
-from modcruise.web.live_state import LiveState, ReplayClock, WallClock
+from modcruise.web.live_state import LiveState, ReplayClock, WallClock, send_position
 
 STATIC_DIR = Path(__file__).parent / "static"
 AUTHOR = "editor"
@@ -522,13 +522,13 @@ def create_app(cruise_dir: Path) -> FastAPI:
             # layers events come from the registry's poller through the same queue
             queue = live.subscribe()
             queue.put_nowait({"event": "version", "data": {"current_version": live.plan_version}})
-            last_position = 0.0
+            last_position = None
             try:
                 while True:
                     ev = await queue.get()
                     if ev["event"] == "position":
                         wall = asyncio.get_running_loop().time()
-                        if wall - last_position < 1.0:
+                        if not send_position(ev["data"], last_position, wall):
                             continue
                         last_position = wall
                     yield {"event": ev["event"], "data": json.dumps(jsonable_encoder(ev["data"]))}
