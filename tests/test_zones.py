@@ -113,3 +113,14 @@ def test_tow_line_through_watch_circle():
 def test_far_station_no_violation():
     plan = m.Plan(items=[_port("p0"), _deploy(), _station("s1", 3, 3)])
     assert check_zones(plan) == []
+
+
+def test_route_leg_through_a_hazard_line_across_the_antimeridian():
+    # the leg stays just west of 180; only the hazard line crosses it. A leg that itself
+    # crossed 180 would pass today by accident (both ends land at x = 0 in the wrong frame).
+    p0 = _port("p0").model_copy(update={"position": P(lat=0, lon=179.95)})
+    hz = m.Hazard(id="h", name="cable", points=[P(lat=0.5, lon=179.9), P(lat=0.5, lon=-179.9)])
+    plan = m.Plan(items=[p0, hz, _station("s1", 1, 179.97)])
+    v = check_zones(plan)
+    assert [(x.item_id, x.what) for x in v] == [("s1", "leg")]
+    assert v[0].distance_nm == 0.0

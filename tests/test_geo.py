@@ -115,3 +115,15 @@ def test_segment_segment_parallel():
 def test_parse_coord_rejects_bad_minutes(text):
     with pytest.raises(ValueError):
         geo.parse_coord(text)
+
+
+def test_point_segment_distance_across_the_antimeridian():
+    d = geo.point_segment_distance_nm((0.0, -179.9), (0.0, 179.8), (0.1, 179.8))
+    assert d == pytest.approx(0.3 * 60.04, abs=0.1)
+
+
+def test_segment_segment_crossing_at_the_antimeridian_is_zero():
+    d = geo.segment_segment_distance_nm(
+        (0.0, 179.9), (0.0, -179.9), (-0.1, -179.95), (0.1, -179.95)
+    )
+    assert d == 0.0

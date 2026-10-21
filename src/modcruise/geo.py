@@ -202,9 +202,19 @@ def parse_coord(text: str) -> float:
     return sign * value
 
 
+def _wrap_dlon(d: float) -> float:
+    """A longitude difference folded into [-180, 180), so 179.9 to -179.9 is 0.2, not -359.8."""
+    return ((d + 180.0) % 360.0) - 180.0
+
+
+def _mid_lon(a: float, b: float) -> float:
+    """The longitude halfway from ``a`` to ``b`` along the short way round."""
+    return normalize_lon(a + _wrap_dlon(b - a) / 2.0)
+
+
 def _flat(points: list[Point], lat0: float, lon0: float) -> list[tuple[float, float]]:
     k = math.cos(math.radians(lat0)) * NM_PER_DEG
-    return [((lon - lon0) * k, (lat - lat0) * NM_PER_DEG) for lat, lon in points]
+    return [(_wrap_dlon(lon - lon0) * k, (lat - lat0) * NM_PER_DEG) for lat, lon in points]
 
 
 def _point_segment_xy(p, a, b) -> float:
@@ -240,7 +250,7 @@ def point_segment_distance_nm(p: Point, a: Point, b: Point) -> float:
         ``(lat, lon)`` of the point and the segment ends.
     """
     lat0 = (a[0] + b[0]) / 2
-    lon0 = (a[1] + b[1]) / 2
+    lon0 = _mid_lon(a[1], b[1])
     pp, aa, bb = _flat([p, a, b], lat0, lon0)
     return _point_segment_xy(pp, aa, bb)
 
@@ -254,7 +264,7 @@ def segment_segment_distance_nm(a: Point, b: Point, c: Point, d: Point) -> float
         ``(lat, lon)`` of the segment ends.
     """
     lat0 = (a[0] + b[0]) / 2
-    lon0 = (a[1] + b[1]) / 2
+    lon0 = _mid_lon(a[1], b[1])
     aa, bb, cc, dd = _flat([a, b, c, d], lat0, lon0)
     if _segments_cross(aa, bb, cc, dd):
         return 0.0
