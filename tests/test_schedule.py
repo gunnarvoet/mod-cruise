@@ -362,3 +362,15 @@ def test_mid_cruise_port_departure_wins_over_a_later_fixed_arrival():
     assert s.rows[1].depart == later and s.rows[1].idle_hours == 0
     assert s.rows[2].arrive == fixed
     assert s.rows[2].leg_free_hours == pytest.approx(40 - 10 - s.rows[2].steam_hours, abs=1e-6)
+
+
+def test_anchored_first_port_still_waits_in_port_for_a_later_fixed_arrival():
+    fixed = T0 + timedelta(hours=40)
+    plan = m.Plan(
+        items=[_port("p0", T0), _end_port("p1", fixed)],
+        anchor=m.Anchor(item_id="p0", depart=T0 + timedelta(hours=2)),
+    )
+    s = compute_schedule(plan)
+    assert s.rows[0].idle_hours == pytest.approx(38.0)
+    assert s.rows[0].depart == fixed  # both ports at (0, 0): no steam
+    assert s.rows[1].leg_free_hours == 0 and s.rows[1].warnings == []

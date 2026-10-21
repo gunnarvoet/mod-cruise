@@ -172,8 +172,11 @@ def _departure_pinned(plan: Plan, first: Port, prev: ScheduleRow) -> bool:
 
     An anchor (``restart from now``) or an honored mid-cruise ``Port.depart`` is a fact
     the schedule reports around; a wait for a later fixed arrival must not move it.
-    The first port is excluded on purpose: its departure moves for a wait.
+    The first port is excluded on purpose, anchored or not: a ship alongside has free
+    time in port, and its departure moves for a wait.
     """
+    if prev.item_id == first.id:
+        return False
     if plan.anchor is not None and plan.anchor.item_id == prev.item_id:
         return True
     item = plan.item(prev.item_id)

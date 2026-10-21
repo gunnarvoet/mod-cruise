@@ -366,3 +366,34 @@ def test_transit_to_fixed_port_keeps_its_time(fixed_hour, arrive, warn):
     assert row(r, "p1")["leg_free_hours"] == pytest.approx(
         2.0 if fixed_hour == 14 else 0.0, abs=0.01
     )
+
+
+def _on_station_before_fixed_port():
+    fixed = T0 + timedelta(hours=40)  # 2027-03-03 00:00
+    its = items()
+    p = m.Plan(items=[its[0], its[1], its[-1].model_copy(update={"arrive": fixed})])
+    c = Cursor(cfg)
+    c.inferred["p0"] = Inferred(None, T0, T0)
+    c.inferred["s1"] = Inferred(arrived=datetime(2027, 3, 1, 14, tzinfo=UTC))
+    c.target_id = "s1"
+    return p, c
+
+
+def test_on_station_before_a_fixed_arrival_waits_on_station():
+    p, c = _on_station_before_fixed_port()
+    now = datetime(2027, 3, 1, 15, tzinfo=UTC)
+    r = project(p, c, rec(now, 1.0, 1.0, 0.3), now, None, cfg)
+    s1, p1 = row(r, "s1"), row(r, "p1")
+    assert s1["idle_hours"] > 20  # the wait is spent on station, not under way
+    assert p1["leg_free_hours"] == 0 and p1["warnings"] == []
+    assert p1["arrive"].startswith("2027-03-03T00:00")
+
+
+def test_on_station_past_the_waited_departure_is_late():
+    p, c = _on_station_before_fixed_port()
+    now = datetime(2027, 3, 2, 18, tzinfo=UTC)  # past the departure the wait allowed
+    r = project(p, c, rec(now, 1.0, 1.0, 0.3), now, None, cfg)
+    s1, p1 = row(r, "s1"), row(r, "p1")
+    assert s1["depart"].startswith("2027-03-02T18:00")
+    assert p1["warnings"] and p1["warnings"][0].startswith("late by")
+    assert p1["leg_free_hours"] == 0

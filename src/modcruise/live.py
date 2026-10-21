@@ -276,10 +276,13 @@ def project(
                     update={"actual": Actual(arrived=eta, departed=None)}
                 )
         else:  # on_station or arrived: never a departure in the past
+            # The draft's departure includes any wait for a fixed arrival after this item.
+            # While the clock is before it, the wait is time on station (idle_hours); once
+            # the clock is past it the ship is late, and an anchor at now pins the departure
+            # so the fixed-arrival row reports the loss under way.
             draft = plan.model_copy(update={"items": items, "anchor": None})
             draft_row = next(r for r in compute_schedule(draft).rows if r.item_id == tgt.id)
-            depart = max(draft_row.arrive + timedelta(hours=draft_row.work_hours), now)
-            anchor = Anchor(item_id=tgt.id, depart=depart)
+            anchor = Anchor(item_id=tgt.id, depart=now) if draft_row.depart < now else None
 
     copy = plan.model_copy(update={"items": items, "anchor": anchor})
     try:
