@@ -35,11 +35,15 @@ class UdpFeed:
         self.host = host
         self.port = port
         self.sentences = sentences
-        self._queue: asyncio.Queue = asyncio.Queue()
+        self._queue: asyncio.Queue | None = None
         self._transport = None
 
     async def _open(self) -> None:
         loop = asyncio.get_running_loop()
+        # one queue per bind: closing a transport queues a ConnectionError from its
+        # connection_lost on the next loop tick, and a shared queue handed that stale
+        # error to the rebound socket, which raised again at once
+        self._queue = asyncio.Queue()
         self._transport, _ = await loop.create_datagram_endpoint(
             lambda: _Protocol(Merger(self.sentences), self._queue),
             local_addr=(self.host, self.port),

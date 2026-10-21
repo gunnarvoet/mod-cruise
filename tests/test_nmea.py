@@ -179,3 +179,21 @@ def test_merger_rmc_without_a_date_two_days_after_the_last_dated_rmc_uses_the_cl
     clock[0] = datetime(2025, 10, 28, 10, 0, 0, tzinfo=UTC)
     r = m.feed("$GPRMC,100005.00,A,3241.2000,N,01652.8000,W,9.8,284.5,,,,A")
     assert r.time == datetime(2025, 10, 28, 10, 0, 5, tzinfo=UTC)
+
+
+async def test_udp_feed_rebinds_after_an_error_without_a_second_error():
+    gen = listen("127.0.0.1", 0, ["GGA"])
+    first = asyncio.ensure_future(gen.__anext__())
+    await asyncio.sleep(0.05)
+    gen._transport.get_protocol().connection_lost(OSError("endpoint closed"))
+    with pytest.raises(OSError, match="endpoint closed"):
+        await asyncio.wait_for(first, 2)
+    second = asyncio.ensure_future(gen.__anext__())  # rebinds; the old close must not surface
+    await asyncio.sleep(0.05)
+    assert not second.done()
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.sendto(with_checksum(GGA).encode() + b"\r\n", ("127.0.0.1", gen.port))
+    r = await asyncio.wait_for(second, 2)
+    assert r.lat == pytest.approx(32.6867, abs=1e-4)
+    await gen.aclose()
+    sock.close()
