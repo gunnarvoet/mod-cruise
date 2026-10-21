@@ -427,7 +427,7 @@ function confirmLeave(question) {
 }
 
 async function loadCurrent() {
-  if (!confirmLeave("Load the current version?")) return;
+  if (!confirmLeave("Load the current version?")) return false; // the banner stays up
   const plan = await api.getPlan();
   ui.viewing = null;
   state.readOnly = false;
@@ -462,9 +462,10 @@ function banner(text, ms = 0, buttons = []) {
   for (const [label, fn] of buttons) {
     const btn = document.createElement("button");
     btn.textContent = label;
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       hideBanner();
-      fn();
+      // a handler that returns false (a canceled confirm) wants its banner back
+      if ((await fn()) === false) b.hidden = false;
     });
     b.append(btn);
   }
@@ -595,9 +596,15 @@ export { state, handle, ui, cruise, api, live, recompute, renderAll, banner, gri
 window.editor = { state, handle, ui, cruise, api, live, renderAll, moveItemTo, flashRow, banner, grids };
 
 await boot();
-const editing = await import("./editing.js").catch(() => null);
+// a module that fails to load is reported, not swallowed: the editor would otherwise
+// come up with no toolbar and no message. extras.js is optional and may be absent.
+const loadModule = (name) => import(name).catch((e) => {
+  showError(`${name}: ${e.message}`);
+  return null;
+});
+const editing = await loadModule("./editing.js");
 if (editing?.setupEditing) editing.setupEditing(window.editor);
-const tools = await import("./tools.js").catch(() => null);
+const tools = await loadModule("./tools.js");
 if (tools?.setupTools) tools.setupTools(window.editor);
 const extras = await import("./extras.js").catch(() => null);
 if (extras?.setupExtras) extras.setupExtras(window.editor);

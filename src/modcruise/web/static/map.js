@@ -336,7 +336,8 @@ export function createMap(container, manifest, options = {}) {
   const featureVisible = {}; // visibility of features layers by source name, kept across reloads
   const gridVisible = {}; // the same for grid layers
   const gridEntries = {}; // grid entries by name, for the stamp in the tile URL
-  const gridTileUrl = (name, sel, stamp) => `/api/layers/${name}/${sel}/{z}/{x}/{y}.png?v=${encodeURIComponent(stamp ?? "")}`;
+  const gridTileUrl = (name, sel, stamp) =>
+    `/api/layers/${encodeURIComponent(name)}/${encodeURIComponent(sel)}/{z}/{x}/{y}.png?v=${encodeURIComponent(stamp ?? "")}`;
 
   function addContours() {
     const url = demSource.contourProtocolUrl({

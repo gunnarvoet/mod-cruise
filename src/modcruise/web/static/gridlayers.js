@@ -237,7 +237,7 @@ export function renderGridRows(doc, container, grids, { onChange = () => {} } = 
   const nodes = [];
   const folder = grids.folder();
   if (folder && folder.ok === false) {
-    const since = folder.last_scan ? ` since ${folder.last_scan.slice(11, 16)}` : "";
+    const since = folder.last_scan ? ` since ${folder.last_scan.slice(11, 16)} UTC` : "";
     nodes.push(el("div", "grid-dim", `layers folder unreachable${since}`));
   }
   for (const r of grids.rows()) {

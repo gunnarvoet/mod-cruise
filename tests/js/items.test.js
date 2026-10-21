@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fmtClock, insertAfterSelection, lineCollection, removeItems, reorder } from "../../src/modcruise/web/static/items.js";
+import { fmtClock, insertAfterSelection, lineCollection, nextName, removeItems, reorder } from "../../src/modcruise/web/static/items.js";
 
 const items = () => [{ id: "a" }, { id: "b" }, { id: "c" }];
 
@@ -50,4 +50,10 @@ test("insertAfterSelection inserts after the selected item or appends", () => {
   assert.equal(p.items.at(-1).id, "w");
   insertAfterSelection(p, new Set(["missing", "a"]), [{ id: "v" }]);
   assert.equal(p.items.at(-1).id, "v"); // the first selected id decides, as today
+});
+
+test("nextName escapes a prefix with regex metacharacters", () => {
+  const plan = { items: [{ name: "S(01" }, { name: "S(07" }, { name: "SX03" }] };
+  assert.equal(nextName(plan, "S("), "S(08");
+  assert.equal(nextName(plan, "S"), "S01");
 });

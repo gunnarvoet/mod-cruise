@@ -150,8 +150,10 @@ export function newItem(kind, name, lat, lon) {
 // The next free name with a prefix, like S07 after S06.
 export function nextName(plan, prefix) {
   let n = 0;
+  const literal = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); // "S(" is a prefix, not a group
+  const re = new RegExp(`^${literal}(\\d+)$`);
   for (const it of plan.items) {
-    const m = it.name.match(new RegExp(`^${prefix}(\\d+)$`));
+    const m = it.name.match(re);
     if (m) n = Math.max(n, parseInt(m[1], 10));
   }
   return `${prefix}${String(n + 1).padStart(2, "0")}`;

@@ -311,7 +311,7 @@ function render() {
   // foot
   const meta = plan?.meta;
   $("version").textContent = meta
-    ? `plan v${meta.version} · saved ${meta.saved_at.slice(0, 16).replace("T", " ")} by ${meta.author}`
+    ? `plan v${meta.version} · saved ${meta.saved_at.slice(0, 16).replace("T", " ")} UTC by ${meta.author}`
     : "plan v?";
 
   // map: the saved plan drawn with the projection's done flags, the target highlighted

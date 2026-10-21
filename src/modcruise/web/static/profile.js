@@ -87,7 +87,9 @@ export function renderProfile(container, rows, title = "Bottom profile") {
   container.append(wrap);
   const stats = document.createElement("div");
   stats.className = "hint";
-  stats.textContent = `${total.toFixed(1)} nm, depth ${Math.round(Math.min(...depths))} to ${Math.round(Math.max(...depths))} m`;
+  stats.textContent = depths.length
+    ? `${total.toFixed(1)} nm, depth ${Math.round(Math.min(...depths))} to ${Math.round(Math.max(...depths))} m`
+    : `${total.toFixed(1)} nm, no depth data`;
   container.append(stats);
 }
 
