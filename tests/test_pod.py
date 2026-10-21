@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from modcruise import models as m
-from modcruise.pod import plan_of_day
+from modcruise.pod import heading, plan_of_day, tex_escape, to_latex
 from modcruise.schedule import compute_schedule
 
 
@@ -154,3 +154,31 @@ def test_tow_note_on_start_row():
     rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 24.0, "decimal", 0.0)
     notes = {r.label: r.note for r in rows}
     assert notes["T1 start"] == "slow turns" and notes["T1 end"] == ""
+
+
+def test_tex_escape_specials_and_symbols():
+    assert tex_escape("A&B 5% #1 x_y") == r"A\&B 5\% \#1 x\_y"
+    assert tex_escape("01° 00.00' N") == r"01\textdegree{} 00.00' N"
+    assert tex_escape("→") == r"$\rightarrow$"
+
+
+def test_heading_matches_web_page():
+    title, meta = heading(date(2027, 3, 2), "RRS Test", "T01", 3, None, -8.0)
+    assert title == "Plan of the day — Tue 2027-03-02"
+    assert meta == "RRS Test · cruise T01 · plan v3 · times UTC · local = UTC−8"
+
+
+def test_to_latex_table_and_notes():
+    plan = _plan()
+    plan.items[1].note = "check the winch\nspare CTD"
+    rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 12.0, "dm", -1.0)
+    tex = to_latex(rows, "Plan of the day", "meta", notes="first light\nsecond")
+    assert tex.startswith(r"\documentclass") and tex.rstrip().endswith(r"\end{document}")
+    assert r"S01 & CTD to 1000 m & 01\textdegree{} 00.00' N" in tex
+    assert r"\rowcolor{transit}" in tex
+    assert r"\textbf{Notes:} first light \\ second" in tex
+    # notes left out stay in the file, commented, for editing
+    assert r"% \itemnote{check the winch\newline spare CTD}" in tex
+    assert tex.count("\n" + r"% \itemnote{}" + "\n") == len(rows) - 1
+    tex = to_latex(rows, "Plan of the day", "meta", item_notes=True)
+    assert "\n" + r"\itemnote{check the winch\newline spare CTD}" in tex

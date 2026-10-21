@@ -4,7 +4,8 @@ The day runs from local midnight to local midnight plus a lookahead. Each
 scheduled item gives one row, preceded by a transit row when the ship
 steams to it, and by a free-time row when it waits for a fixed arrival.
 Tows give a start and an end row. Item rows carry the item's note; a tow
-carries it on its start row only.
+carries it on its start row only. ``to_latex`` writes the rows as a
+standalone LaTeX document for further editing.
 """
 
 from dataclasses import dataclass
@@ -168,3 +169,127 @@ def plan_of_day(
             )
         prev_depart = r.depart
     return rows
+
+
+def heading(
+    day: date,
+    ship: str,
+    cruise_id: str,
+    version: int | None,
+    saved_at: datetime | None,
+    utc_offset_hours: float,
+) -> tuple[str, str]:
+    """Title and meta line of the plan of the day, as the web page shows them."""
+    title = f"Plan of the day — {day.strftime('%a')} {day.isoformat()}"
+    off = utc_offset_hours
+    off_text = "local = UTC" if off == 0 else f"local = UTC{'+' if off > 0 else '−'}{abs(off):g}"
+    meta = f"{ship} · cruise {cruise_id} · plan v{'?' if version is None else version}"
+    if saved_at is not None:
+        meta += f" ({saved_at.astimezone(UTC).strftime('%H:%M')} UTC)"
+    return title, f"{meta} · times UTC · {off_text}"
+
+
+_TEX_ESCAPES = {
+    "\\": r"\textbackslash{}",
+    "&": r"\&",
+    "%": r"\%",
+    "$": r"\$",
+    "#": r"\#",
+    "_": r"\_",
+    "{": r"\{",
+    "}": r"\}",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+    "°": r"\textdegree{}",
+    "→": r"$\rightarrow$",
+    "−": r"$-$",
+    "—": "---",
+    "·": r"$\cdot$",
+}
+
+
+def tex_escape(text: str) -> str:
+    """Escape LaTeX specials and map the non-ASCII symbols the rows use."""
+    return "".join(_TEX_ESCAPES.get(c, c) for c in text)
+
+
+def _tex_lines(text: str) -> str:
+    return r" \\ ".join(tex_escape(line) for line in text.strip().splitlines())
+
+
+def to_latex(
+    rows: list[PodRow],
+    title: str,
+    meta: str,
+    notes: str = "",
+    item_notes: bool = False,
+) -> str:
+    """A standalone LaTeX document with the plan-of-the-day table.
+
+    Parameters
+    ----------
+    rows : list of PodRow
+    title : str
+    meta : str
+        The line under the title: ship, cruise, plan version, time zone.
+    notes : str
+        The day's notes, printed under the table.
+    item_notes : bool
+        Print item notes as a line under their rows. Notes left out and rows
+        without a note get a commented-out ``\\itemnote`` line to fill in.
+    """
+    body = []
+    for r in rows:
+        dur = "" if r.duration_hours is None else f"{r.duration_hours:.1f} h"
+        cells = [
+            r.time.astimezone(UTC).strftime("%H:%M"),
+            r.label,
+            r.work,
+            r.lat,
+            r.lon,
+            r.depth,
+            dur,
+        ]
+        line = " & ".join(tex_escape(c) for c in cells) + r" \\"
+        if r.transit:
+            line = r"\rowcolor{transit}" + line
+        body.append(line)
+        note = r"\itemnote{" + r"\newline ".join(map(tex_escape, r.note.strip().splitlines())) + "}"
+        body.append(note if item_notes and r.note.strip() else "% " + note)
+    notes_tex = _tex_lines(notes) if notes.strip() else r"\vspace{3\baselineskip}"
+    return "\n".join(
+        [
+            r"\documentclass[10pt]{article}",
+            r"\usepackage[T1]{fontenc}",
+            r"\usepackage[a4paper,margin=15mm]{geometry}",
+            r"\usepackage{xltabular,booktabs}",
+            r"\usepackage[table]{xcolor}",
+            r"\definecolor{transit}{gray}{0.93}",
+            r"\pagestyle{empty}",
+            r"\setlength{\parindent}{0pt}",
+            r"\setlength{\LTleft}{0pt}",
+            r"\newlength{\timewidth}",
+            r"\newlength{\notewidth}",
+            r"% a note row under an item, spanning all columns but the time",
+            r"\newcommand{\itemnote}[1]{&\multicolumn{6}{>{\itshape}p{\notewidth}@{}}{#1}\\}",
+            r"\begin{document}",
+            r"{\large\bfseries " + tex_escape(title) + r"}\\[2pt]",
+            r"{\small\color{darkgray} " + tex_escape(meta) + r"}",
+            r"\medskip",
+            r"{\small",
+            r"\settowidth{\timewidth}{00:00}",
+            r"\setlength{\notewidth}{\dimexpr\linewidth-\timewidth-2\tabcolsep\relax}",
+            r"% item notes: edit the \itemnote lines, uncomment a % \itemnote{} to add one",
+            r"\begin{xltabular}{\linewidth}{@{}p{\timewidth}lXllrr@{}}",
+            r"\toprule",
+            r"time & item & work & lat & lon & depth & dur \\",
+            r"\midrule",
+            r"\endhead",
+            *body,
+            r"\bottomrule",
+            r"\end{xltabular}}",
+            r"\textbf{Notes:} " + notes_tex,
+            r"\end{document}",
+            "",
+        ]
+    )

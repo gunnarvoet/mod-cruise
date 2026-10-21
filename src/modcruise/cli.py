@@ -13,7 +13,7 @@ from modcruise import export
 from modcruise.cruise import Cruise, StaleVersionError
 from modcruise.grid import GridError
 from modcruise.models import CruiseConfig
-from modcruise.pod import plan_of_day
+from modcruise.pod import heading, plan_of_day, to_latex
 from modcruise.schedule import ScheduleError
 
 
@@ -44,6 +44,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--coords", choices=["dm", "decimal"], default="dm")
     s.add_argument("--lookahead", type=float, default=None, help="hours past midnight")
     s.add_argument("--notes", action="store_true", help="print item notes under their rows")
+    s.add_argument("--tex", type=Path, default=None, help="write a LaTeX document to this path")
 
     s = sub.add_parser("versions", help="list saved plan versions")
     s.add_argument("dir", type=Path)
@@ -162,6 +163,20 @@ def _cmd_pod(a: argparse.Namespace) -> int:
     rows = plan_of_day(
         c.schedule(plan), plan, a.day, lookahead, a.coords, c.config.utc_offset_hours
     )
+    if a.tex is not None:
+        title, meta = heading(
+            a.day,
+            c.config.ship,
+            c.config.cruise_id,
+            plan.meta.version if plan.meta else None,
+            plan.meta.saved_at if plan.meta else None,
+            c.config.utc_offset_hours,
+        )
+        notes = c.path / "pod" / f"notes-{a.day.isoformat()}.txt"
+        day_notes = notes.read_text() if notes.is_file() else ""
+        a.tex.write_text(to_latex(rows, title, meta, day_notes, item_notes=a.notes))
+        print(f"wrote {a.tex}")
+        return 0
     print(
         f"Plan of the day {a.day.isoformat()}  {c.config.ship}  {c.config.cruise_id}  "
         f"plan v{plan.meta.version if plan.meta else '?'}  times UTC  "

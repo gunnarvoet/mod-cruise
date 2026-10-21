@@ -33,7 +33,7 @@ from modcruise.cruise import Cruise, StaleVersionError, _write_toml
 from modcruise.feed import make_feed
 from modcruise.layers import LayerRegistry, entry_payload
 from modcruise.models import Plan
-from modcruise.pod import plan_of_day
+from modcruise.pod import heading, plan_of_day, to_latex
 from modcruise.schedule import ScheduleError
 from modcruise.web.compute import compute_response, iso
 from modcruise.web.live_state import LiveState, ReplayClock, WallClock
@@ -440,8 +440,7 @@ def create_app(cruise_dir: Path) -> FastAPI:
 
     pod_dir = cruise.path / "pod"
 
-    @app.get("/api/pod")
-    def get_pod(day: date, coords: geo.CoordFormat = "dm"):
+    def _pod(day: date, coords: geo.CoordFormat):
         plan = cruise.plan
         try:
             schedule = cruise.schedule(plan)
@@ -456,6 +455,11 @@ def create_app(cruise_dir: Path) -> FastAPI:
         except ScheduleError as e:
             raise HTTPException(409, str(e)) from None
         notes = pod_dir / f"notes-{day.isoformat()}.txt"
+        return plan, rows, notes.read_text() if notes.is_file() else ""
+
+    @app.get("/api/pod")
+    def get_pod(day: date, coords: geo.CoordFormat = "dm"):
+        plan, rows, notes = _pod(day, coords)
         return {
             "header": {
                 "ship": cruise.config.ship,
@@ -467,8 +471,26 @@ def create_app(cruise_dir: Path) -> FastAPI:
                 "day": day.isoformat(),
             },
             "rows": [{**asdict(r), "time": iso(r.time)} for r in rows],
-            "notes": notes.read_text() if notes.is_file() else "",
+            "notes": notes,
         }
+
+    @app.get("/api/pod.tex")
+    def get_pod_tex(day: date, coords: geo.CoordFormat = "dm", notes: bool = False):
+        plan, rows, day_notes = _pod(day, coords)
+        title, meta = heading(
+            day,
+            cruise.config.ship,
+            cruise.config.cruise_id,
+            plan.meta.version if plan.meta else None,
+            plan.meta.saved_at if plan.meta else None,
+            cruise.config.utc_offset_hours,
+        )
+        name = f"pod-{cruise.config.cruise_id}-{day.isoformat()}.tex"
+        return Response(
+            to_latex(rows, title, meta, day_notes, item_notes=notes),
+            media_type="application/x-tex",
+            headers={"content-disposition": f'attachment; filename="{name}"'},
+        )
 
     @app.put("/api/pod/notes")
     def put_pod_notes(body: NotesBody, author: str = Depends(require_editor)):

@@ -79,6 +79,11 @@ Plan of the day for the bridge, in degrees and decimal minutes:
 uv run modcruise pod DY999 --day 2027-03-01 --coords dm
 ```
 
+`--tex pod.tex` writes the same table, with the day's notes, as a LaTeX document for further
+editing. Add `--notes` to include item notes. The LaTeX button on the plan-of-the-day page
+downloads the same file. Every row has an `\itemnote{...}` line under it to edit, commented out
+where the item has no note.
+
 ## Shore editor
 
 The editor is a local web page over a cruise directory: schedule on the left, map in the middle,

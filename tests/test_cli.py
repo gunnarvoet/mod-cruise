@@ -77,6 +77,14 @@ def test_pod_notes_flag_prints_item_note(tmp_path, capsys):
     assert "check the winch" in capsys.readouterr().out
 
 
+def test_pod_tex_writes_document(tmp_path, capsys):
+    _seed(tmp_path / "c")
+    out = tmp_path / "pod.tex"
+    assert main(["pod", str(tmp_path / "c"), "--day", "2027-03-01", "--tex", str(out)]) == 0
+    assert r"01\textdegree{} 00.00' N" in out.read_text()
+    assert f"wrote {out}" in capsys.readouterr().out
+
+
 def test_versions_lists_two(tmp_path, capsys):
     _seed(tmp_path / "c")
     assert main(["versions", str(tmp_path / "c")]) == 0

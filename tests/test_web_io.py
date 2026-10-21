@@ -84,6 +84,15 @@ def test_pod_rows_and_notes(client):
     assert client.get("/api/pod", params={"day": "2027-03-01"}).json()["notes"] == "first light"
 
 
+def test_pod_tex_download(client):
+    client.put("/api/pod/notes", json={"day": "2027-03-01", "notes": "first light"})
+    r = client.get("/api/pod.tex", params={"day": "2027-03-01", "coords": "dm"})
+    assert r.status_code == 200
+    assert 'filename="pod-' in r.headers["content-disposition"]
+    assert r"\documentclass" in r.text and "RRS Test" in r.text
+    assert r"\textbf{Notes:} first light" in r.text
+
+
 def test_pod_page_served(client):
     r = client.get("/pod")
     assert r.status_code == 200 and "Plan of the day" in r.text

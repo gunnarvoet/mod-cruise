@@ -1,6 +1,7 @@
 // The printable plan of the day: fetches /api/pod for the chosen day and
 // coordinate format, renders the table, saves the notes on blur. Item notes
-// show as a line under their row when toggled on.
+// show as a line under their row when toggled on. The LaTeX button downloads
+// the same table as a .tex file for further editing.
 
 const params = new URLSearchParams(window.location.search);
 let day = params.get("day") || new Date().toISOString().slice(0, 10);
@@ -83,8 +84,9 @@ for (const b of document.querySelectorAll("[data-coords]")) {
     load();
   });
 }
-notes.addEventListener("blur", async () => {
-  await fetch("/api/pod/notes", {
+let saving = Promise.resolve();
+notes.addEventListener("blur", () => {
+  saving = fetch("/api/pod/notes", {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ day, notes: notes.value }),
@@ -96,5 +98,10 @@ document.getElementById("item-notes").addEventListener("click", () => {
   load();
 });
 document.getElementById("print").addEventListener("click", () => window.print());
+// wait for a notes save the click's blur started, so the file carries them
+document.getElementById("latex").addEventListener("click", async () => {
+  await saving;
+  window.location.href = `/api/pod.tex?day=${day}&coords=${coords}&notes=${itemNotes}`;
+});
 
 load();
