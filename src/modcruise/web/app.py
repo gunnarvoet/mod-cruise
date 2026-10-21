@@ -184,7 +184,11 @@ def create_app(cruise_dir: Path) -> FastAPI:
         token = request.cookies.get(COOKIE)
         if not token:
             return None
-        return sessions.verify(token, datetime.now(UTC))
+        name = sessions.verify(token, datetime.now(UTC))
+        # a removed account ends its sessions; users.toml is a few lines, read per request
+        if name is not None and name not in users.names():
+            return None
+        return name
 
     def require_editor(request: Request) -> str:
         """The author name for a writing route. 401 for API calls without a session."""

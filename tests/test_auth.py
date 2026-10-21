@@ -105,3 +105,15 @@ def test_solo_mode_ignores_users(client, cruise_dir, plan_json):
     assert client.get("/edit").status_code == 200
     saved = client.post("/api/plan/save", json={"plan": plan_json, "message": "m"}).json()
     assert saved["meta"]["author"] == "editor"
+
+
+def test_removed_user_loses_access_without_a_new_key(ship_client, ship_cruise_dir, plan_json):
+    users = Users(ship_cruise_dir / "users.toml")
+    users.add("gunnar", "pw")
+    ship_client.post("/login", data={"name": "gunnar", "password": "pw", "next": "/edit"})
+    body = {"plan": plan_json, "message": "m"}
+    assert ship_client.post("/api/plan/save", json=body).status_code == 200
+    users.remove("gunnar")
+    assert ship_client.post("/api/plan/save", json=body).status_code == 401
+    assert ship_client.get("/edit", follow_redirects=False).status_code == 303
+    assert ship_client.get("/api/plan").status_code == 200  # reads stay open
