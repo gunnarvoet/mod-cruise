@@ -1,3 +1,4 @@
+import json
 import re
 
 import pytest
@@ -76,3 +77,37 @@ def test_apply_depths_appends_difference(grid_file):
     assert out.items[0].depth_grid == "grid"
     assert out.items[0].depth_source == "grid"
     assert out.items[0].note == "imported depth 1000 m, grid 1100 m (+100)"
+
+
+def test_geojson_coordinates_with_altitude():
+    fc = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {"name": "S1"},
+                "geometry": {"type": "Point", "coordinates": [-16.9, 32.5, 0]},
+            },
+            {
+                "type": "Feature",
+                "properties": {"name": "cable"},
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[-16.9, 32.5, 0], [-16.8, 32.6, 5]],
+                },
+            },
+        ],
+    }
+    text = json.dumps(fc)
+    st = parse_geojson(text, "station")
+    assert [(i.position.lat, i.position.lon) for i in st.items] == [(32.5, -16.9)]
+    hz = parse_geojson(text, "hazard")
+    assert [(p.lat, p.lon) for p in hz.items[0].points] == [(32.5, -16.9), (32.6, -16.8)]
+
+
+def test_csv_short_or_empty_rows_are_skipped_with_messages():
+    r = parse_csv("name,lat,lon\nS1,1.0,2.0\nS2,1.0\nS3,,2.0\n")
+    assert [i.name for i in r.items] == ["S1"]
+    assert r.skipped == 2
+    assert r.messages[0] == "line 3: missing latitude or longitude"
+    assert r.messages[1].startswith("line 4: not a coordinate")

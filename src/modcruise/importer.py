@@ -119,6 +119,9 @@ def parse_csv(text: str) -> ImportResult:
         return result
     type_col, depth_col = _column(fields, ("type",)), _column(fields, DEPTH_COLUMNS)
     for n, row in enumerate(reader, start=2):
+        if row[lat_col] is None or row[lon_col] is None:  # a short row
+            _skip(result, f"line {n}: missing latitude or longitude")
+            continue
         try:
             lat = geo.parse_coord(row[lat_col])
             lon = geo.parse_coord(row[lon_col])
@@ -139,11 +142,12 @@ def _hazard(name: str, coords: list[tuple[float, float]]) -> Hazard:
 
 def _take(result: ImportResult, as_: As, name: str, geom: str, coords: list) -> None:
     """Add a feature when its geometry matches ``as_``, else count it as skipped."""
+    # a third value is an altitude (Google Earth, QGIS); only lon and lat are read
     if geom == "Point" and as_ == "station":
-        lon, lat = coords[0]
+        lon, lat = coords[0][:2]
         result.items.append(_station(name, lat, lon))
     elif geom == "LineString" and as_ == "hazard":
-        result.items.append(_hazard(name, [(lat, lon) for lon, lat in coords]))
+        result.items.append(_hazard(name, [(c[1], c[0]) for c in coords]))
     else:
         _skip(result, f"{name}: {geom} not imported as {as_}")
 
