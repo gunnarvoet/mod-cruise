@@ -101,6 +101,9 @@ export function renderBudget(container, result, onClose) {
     wrap.append(el("div", { class: "day" }, label, bar));
   }
   container.append(wrap);
-  const legend = el("div", { class: "hint" }, "bars are UTC days, the light band is daylight at the ship position with lines at sunrise and sunset, blocks are items by kind: ", ...Object.entries(KIND_COLOR).flatMap(([k, c]) => [el("span", { class: "swatch", style: `background:${c}` }), ` ${k} `]), el("span", { class: "swatch free" }), " free");
+  // the long text fits one line only on a wide strip, the CSS swaps in the short one
+  const long = "bars are UTC days, the light band is daylight at the ship position with lines at sunrise and sunset, blocks are items by kind: ";
+  const short = "UTC days, daylight shaded, sunrise and sunset lines, items by kind: ";
+  const legend = el("div", { class: "hint budget-legend", title: long.replace(/: $/, "") }, el("span", { class: "long" }, long), el("span", { class: "short" }, short), ...Object.entries(KIND_COLOR).flatMap(([k, c]) => [el("span", { class: "swatch", style: `background:${c}` }), ` ${k} `]), el("span", { class: "swatch free" }), " free");
   container.append(legend);
 }
