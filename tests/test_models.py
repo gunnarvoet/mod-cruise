@@ -188,3 +188,15 @@ def test_cruise_config_feed_and_projection_from_toml(tmp_path):
 
 def test_cruise_config_without_feed():
     assert m.CruiseConfig(name="n", ship="s", cruise_id="c").feed is None
+
+
+def test_old_default_daylight_window_dropped_quietly(recwarn):
+    d = m.DaylightParams.model_validate({"start_hour": 6.0, "end_hour": 20.0})
+    assert d.min_sun_elevation_deg == -6.0
+    assert not recwarn.list
+
+
+def test_custom_daylight_window_warns():
+    with pytest.warns(UserWarning, match="7 to 18 h local is no longer used"):
+        d = m.DaylightParams.model_validate({"start_hour": 7, "end_hour": 18})
+    assert d.min_sun_elevation_deg == -6.0

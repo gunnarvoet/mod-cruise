@@ -219,12 +219,11 @@ def project(
     rec: PositionRecord | None,
     now: datetime,
     allowed_end: datetime | None,
-    utc_offset_hours: float,
     config: ProjectionConfig,
 ) -> dict:
     """The remaining schedule from the ship position and the clock, as JSON-ready data."""
     try:
-        planned = compute_schedule(plan, allowed_end=allowed_end, utc_offset_hours=utc_offset_hours)
+        planned = compute_schedule(plan, allowed_end=allowed_end)
     except ScheduleError as e:
         return _error(str(e), allowed_end)
 
@@ -268,7 +267,7 @@ def project(
 
     copy = plan.model_copy(update={"items": items, "anchor": anchor})
     try:
-        proj = compute_schedule(copy, allowed_end=allowed_end, utc_offset_hours=utc_offset_hours)
+        proj = compute_schedule(copy, allowed_end=allowed_end)
     except ScheduleError as e:
         return _error(str(e), allowed_end)
 

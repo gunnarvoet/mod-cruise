@@ -307,8 +307,8 @@ The depth profile and the time budget open as a strip under the map, one at a ti
   message. Compare draws the other version's items as grey ghosts and lists added, removed,
   moved with distance, reordered, and changed fields by item id.
 - Time budget strip: hours steaming, working by item kind, settling, weather, and the end margin,
-  plus a bar per UTC day with items as blocks, the daylight window shaded in local time from the
-  cruise offset, and the moon phase glyph per day. Each schedule row shows the moon glyph with
+  plus a bar per UTC day with items as blocks, daylight shaded at the ship position as it moves
+  through the day with lines at sunrise and sunset, and the moon phase glyph per day. Each schedule row shows the moon glyph with
   days since the nearest syzygy, with a tooltip that spring tide lags syzygy by a day or two
   depending on place.
 - Arrived now and departed now buttons in the item panel set actual times from the server clock,

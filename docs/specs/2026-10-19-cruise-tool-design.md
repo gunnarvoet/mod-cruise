@@ -158,7 +158,7 @@ Parameters live in `params.toml`, one set per cruise.
 - CTD: descent speed, ascent speed, slow-zone height above bottom, slow-zone speed, per-bottle stop
   time, number of bottles default, bottom altitude for a full-depth cast, fixed overhead per cast
   (deck work, deploy, recover)
-- daylight window: start and end as local clock hours, used only for warnings
+- daylight: minimum sun elevation, -6 degrees (civil twilight) by default, used only for warnings
 - mooring: deploy duration, recover duration, default watch-circle radius
 - hazard: default standoff distance
 - microstructure: time per profile, default profile count
@@ -181,10 +181,10 @@ Transit between consecutive geolocated items is great-circle distance over trans
 ends at its end point, and the next transit starts from there. Weather blocks add their duration
 with no position.
 
-The daylight-only flag never moves an item. The schedule warns when a flagged item's planned
-arrival or work falls outside the daylight window, and the editor decides what to do (my call: an
-automatic delay to sunrise would need a wait row in the schedule and a solar model, and the editor
-usually reorders instead).
+The daylight-only flag never moves an item. The schedule warns when the sun at the item's
+position drops below the minimum elevation at any time from arrival to departure, sampled every
+10 min along a tow's track. The editor decides what to do (my call: an automatic delay to sunrise
+would need a wait row in the schedule, and the editor usually reorders instead).
 
 The schedule starts at the departure time of the first port and lays items end to end. The result
 per item is distance from the previous item, steaming time, arrival, work duration, departure. The

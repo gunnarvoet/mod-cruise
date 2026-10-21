@@ -1,12 +1,12 @@
-"""The compute response: schedule, zone violations, time budget, and moon phase for a plan."""
+"""The compute response for a plan: schedule, zones, budget, moon phase, daylight."""
 
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 
-from modcruise import moon
+from modcruise import geo, moon, sun
 from modcruise.budget import compute_budget
 from modcruise.cruise import Cruise
-from modcruise.models import Plan
+from modcruise.models import Plan, Position
 from modcruise.schedule import Schedule, ScheduleError, ScheduleRow, compute_schedule, drop_preview
 from modcruise.zones import Violation, check_zones
 
@@ -50,6 +50,55 @@ def _moon(schedule: Schedule) -> dict:
     return {"by_item": by_item, "by_day": by_day}
 
 
+def _position_at(schedule: Schedule, t: datetime) -> tuple[float, float]:
+    """Where the ship is at ``t``, as ``(lat, lon)``.
+
+    Moves along the great circle on transits and tows, holds still at
+    stations and through items without a position. Rows whose times run
+    backwards (hand-entered actual times) give empty intervals and are
+    passed over. Before departure, the first port; after the end, the last
+    position.
+    """
+
+    def along(a: Position, b: Position, t0: datetime, t1: datetime) -> tuple[float, float]:
+        span = (t1 - t0).total_seconds()
+        f = 0.0 if span <= 0 else (t - t0).total_seconds() / span
+        return geo.intermediate(a.lat, a.lon, b.lat, b.lon, f)
+
+    pos = schedule.rows[0].arrive_position  # the first port
+    if t < schedule.rows[0].arrive:
+        return pos.lat, pos.lon
+    left = schedule.rows[0].arrive
+    for r in schedule.rows:
+        a = r.arrive_position or pos
+        if left <= t < r.arrive:
+            return along(pos, a, left, r.arrive)
+        if r.arrive <= t <= r.depart:
+            return along(a, r.depart_position or a, r.arrive, r.depart)
+        pos = r.depart_position or a
+        left = r.depart
+    return pos.lat, pos.lon
+
+
+def _daylight(schedule: Schedule, min_elevation: float) -> dict:
+    """Light bands, sunrise and sunset per UTC day, as fractions of the day, at the
+    ship position as it moves through the day."""
+
+    def where(t: datetime) -> tuple[float, float]:
+        return _position_at(schedule, t)
+
+    out = {}
+    day = datetime.combine(schedule.rows[0].depart.astimezone(UTC).date(), datetime.min.time(), UTC)
+    last = schedule.end.astimezone(UTC)
+    while day <= last:
+        out[day.date().isoformat()] = {
+            "bands": sun.light_bands(where, day, min_elevation),
+            **sun.rise_set(where, day),
+        }
+        day += timedelta(days=1)
+    return out
+
+
 def compute_response(plan: Plan, cruise: Cruise, drop: str | None = None) -> dict:
     """Everything the editor shows after an edit, as plain JSON-ready data.
 
@@ -58,11 +107,10 @@ def compute_response(plan: Plan, cruise: Cruise, drop: str | None = None) -> dic
     user adds the first port.
     """
     allowed_end = cruise.config.allowed_end
-    offset = cruise.config.utc_offset_hours
     if drop is not None:
         plan = plan.model_copy(update={"items": [it for it in plan.items if it.id != drop]})
     try:
-        schedule = compute_schedule(plan, allowed_end=allowed_end, utc_offset_hours=offset)
+        schedule = compute_schedule(plan, allowed_end=allowed_end)
     except ScheduleError as e:
         return {
             "error": str(e),
@@ -73,6 +121,7 @@ def compute_response(plan: Plan, cruise: Cruise, drop: str | None = None) -> dic
             "violations": [violation_dict(v) for v in check_zones(plan)],
             "budget": None,
             "moon": {"by_item": {}, "by_day": []},
+            "daylight": {},
         }
     budget = compute_budget(schedule, plan)
     return {
@@ -84,6 +133,10 @@ def compute_response(plan: Plan, cruise: Cruise, drop: str | None = None) -> dic
         "violations": [violation_dict(v) for v in check_zones(plan)],
         "budget": asdict(budget),
         "moon": _moon(schedule),
+        # the drop preview reads only the end and margin
+        "daylight": {}
+        if drop is not None
+        else _daylight(schedule, plan.params.daylight.min_sun_elevation_deg),
     }
 
 

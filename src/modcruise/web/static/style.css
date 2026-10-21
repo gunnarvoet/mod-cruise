@@ -523,6 +523,19 @@ html[data-theme="light"] .budget .daylight {
   background: rgba(255, 220, 80, 0.35);
 }
 
+.budget .sunline {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  margin-left: -1px;
+  background: #ff9f43;
+}
+
+.budget .sunline.set {
+  background: #e8590c;
+}
+
 .budget .day-label {
   white-space: nowrap;
 }

@@ -24,12 +24,15 @@ def test_compute_rows_and_violations(client, plan_json):
     assert set(r["budget"]) >= {"steam_hours", "work_hours", "settle_hours", "total_hours"}
     assert r["moon"]["by_item"][s2]["glyph"]
     assert r["moon"]["by_day"][0]["date"] == "2027-03-01"
+    dl = r["daylight"]["2027-03-01"]
+    assert dl["bands"] and dl["rise"] and dl["set"]
 
 
 def test_compute_drop_preview(client, plan_json):
     full = client.post("/api/compute", json=plan_json).json()
     dropped = client.post("/api/compute", params={"drop": "s2"}, json=plan_json).json()
     assert len(dropped["rows"]) == 3 and dropped["end"] < full["end"]
+    assert dropped["daylight"] == {}
 
 
 def test_compute_without_port_returns_error_not_500(client, plan_json):
@@ -142,3 +145,62 @@ def test_ship_mode_without_feed_runs_with_no_feed(tmp_path):
     Cruise.init(tmp_path / "s", m.CruiseConfig(name="n", ship="s", cruise_id="c", mode="ship"))
     r = TestClient(create_app(tmp_path / "s")).get("/api/live").json()
     assert r["feed"] is None and r["record"] is None
+
+
+def _row(kind, lat0, lon0, lat1, lon1, arrive, depart):
+    from modcruise.models import Position
+    from modcruise.schedule import ScheduleRow
+
+    return ScheduleRow(
+        item_id=kind,
+        name=kind,
+        kind=kind,
+        arrive_position=Position(lat=lat0, lon=lon0),
+        depart_position=Position(lat=lat1, lon=lon1),
+        distance_nm=0.0,
+        steam_hours=0.0,
+        arrive=arrive,
+        work_hours=0.0,
+        depart=depart,
+        frozen=False,
+    )
+
+
+def test_position_moves_along_transit_and_tow():
+    from datetime import UTC, datetime, timedelta
+
+    from modcruise.schedule import Schedule
+    from modcruise.web.compute import _position_at
+
+    t0 = datetime(2027, 3, 1, tzinfo=UTC)
+    h = timedelta(hours=1)
+    rows = [
+        _row("port", 0, 0, 0, 0, t0, t0),
+        _row("tow", 0, 10, 0, 20, t0 + 10 * h, t0 + 20 * h),
+        _row("port", 0, 30, 0, 30, t0 + 30 * h, t0 + 30 * h),
+    ]
+    s = Schedule(rows=rows, end=t0 + 30 * h, allowed_end=None, margin_hours=None)
+    assert _position_at(s, t0 - h) == (0.0, 0.0)
+    assert _position_at(s, t0 + 5 * h)[1] == pytest.approx(5.0)
+    assert _position_at(s, t0 + 15 * h)[1] == pytest.approx(15.0)
+    assert _position_at(s, t0 + 25 * h)[1] == pytest.approx(25.0)
+    assert _position_at(s, t0 + 40 * h)[1] == pytest.approx(30.0)
+
+
+def test_position_skips_rows_with_times_out_of_order():
+    from datetime import UTC, datetime, timedelta
+
+    from modcruise.schedule import Schedule
+    from modcruise.web.compute import _position_at
+
+    t0 = datetime(2027, 3, 1, tzinfo=UTC)
+    h = timedelta(hours=1)
+    rows = [
+        _row("port", 0, 0, 0, 0, t0, t0),
+        # an actual arrival typed a day early
+        _row("station", 0, 10, 0, 10, t0 - 24 * h, t0 + 12 * h),
+        _row("port", 0, 20, 0, 20, t0 + 22 * h, t0 + 22 * h),
+    ]
+    s = Schedule(rows=rows, end=t0 + 22 * h, allowed_end=None, margin_hours=None)
+    assert _position_at(s, t0 + 6 * h)[1] == pytest.approx(10.0)
+    assert _position_at(s, t0 + 17 * h)[1] == pytest.approx(15.0)

@@ -7,9 +7,10 @@ serialized in UTC. Longitudes are normalized into ``[-180, 180)``.
 import re
 import secrets
 import tomllib
+import warnings
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
@@ -210,10 +211,30 @@ class HazardParams(BaseModel):
 
 
 class DaylightParams(BaseModel):
-    """Daylight window as local clock hours, used only for warnings."""
+    """Light means the sun above this elevation; -6 degrees is civil twilight."""
 
-    start_hour: float = 6.0
-    end_hour: float = 20.0
+    min_sun_elevation_deg: float = -6.0
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_clock_window(cls, data: Any) -> Any:
+        """Plans saved before the sun rule carry a local clock window, now unused.
+
+        The old default window (06 to 20 h) is dropped quietly; any other
+        window raises a warning, since its warnings now follow the sun.
+        """
+        if not isinstance(data, dict) or not {"start_hour", "end_hour"} & data.keys():
+            return data
+        data = dict(data)
+        start, end = data.pop("start_hour", 6.0), data.pop("end_hour", 20.0)
+        if (start, end) != (6.0, 20.0):
+            warnings.warn(
+                f"daylight window {start:g} to {end:g} h local is no longer used; light now "
+                "means the sun above params.daylight.min_sun_elevation_deg "
+                f"({data.get('min_sun_elevation_deg', -6.0):g} deg)",
+                stacklevel=2,
+            )
+        return data
 
 
 class PodParams(BaseModel):

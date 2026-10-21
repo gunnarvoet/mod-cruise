@@ -237,13 +237,9 @@ class Cruise:
     # computations ---------------------------------------------------------
 
     def schedule(self, plan: Plan | None = None) -> Schedule:
-        """Schedule the current (or given) plan with the cruise's end and offset."""
+        """Schedule the current (or given) plan with the cruise's allowed end."""
         plan = self.plan if plan is None else plan
-        return compute_schedule(
-            plan,
-            allowed_end=self.config.allowed_end,
-            utc_offset_hours=self.config.utc_offset_hours,
-        )
+        return compute_schedule(plan, allowed_end=self.config.allowed_end)
 
     def check(self, plan: Plan | None = None) -> list[Violation]:
         """Zone violations of the current (or given) plan."""

@@ -95,14 +95,14 @@ def test_transit_eta_uses_sog_above_floor_else_planned():
     c = departed_cursor()
     p = plan_with_default()
     now = datetime(2027, 3, 1, 9, tzinfo=UTC)
-    fast = project(p, c, rec(now, 0.5, 1.0, 10.0), now, None, 0.0, cfg)  # 30 nm at 10 kn
-    slow = project(p, c, rec(now, 0.5, 1.0, 1.0), now, None, 0.0, cfg)  # below floor: planned 10 kn
+    fast = project(p, c, rec(now, 0.5, 1.0, 10.0), now, None, cfg)  # 30 nm at 10 kn
+    slow = project(p, c, rec(now, 0.5, 1.0, 1.0), now, None, cfg)  # below floor: planned 10 kn
     assert (
         row(fast, "s1")["arrive"].startswith("2027-03-01T12:00")
         and row(fast, "s1")["projected"] is True
     )
     assert row(slow, "s1")["arrive"].startswith("2027-03-01T12:00")
-    quick = project(p, c, rec(now, 0.5, 1.0, 15.0), now, None, 0.0, cfg)  # 2 h
+    quick = project(p, c, rec(now, 0.5, 1.0, 15.0), now, None, cfg)  # 2 h
     assert row(quick, "s1")["arrive"].startswith("2027-03-01T11:00")
     assert fast["state"] == "transit" and abs(fast["distance_nm"] - 30.0) < 0.1
     assert fast["eta"].startswith("2027-03-01T12:00") and fast["target_id"] == "s1"
@@ -142,7 +142,7 @@ def test_projected_departure_never_in_the_past():
     t = datetime(2027, 3, 1, 12, tzinfo=UTC)
     c.inferred["s1"] = Inferred(t, None, t + timedelta(minutes=5))
     now = datetime(2027, 3, 1, 14, tzinfo=UTC)  # 1.5 h of work long done
-    r = project(p, c, rec(now, 1.0, 1.0, 0.2), now, None, 0.0, cfg)
+    r = project(p, c, rec(now, 1.0, 1.0, 0.2), now, None, cfg)
     assert r["state"] == "on_station" and r["inferred_arrived"] == "2027-03-01T12:00:00Z"
     assert row(r, "s1")["arrive"] == "2027-03-01T12:00:00Z"
     assert row(r, "s1")["depart"] == "2027-03-01T14:00:00Z"
@@ -157,7 +157,7 @@ def test_projected_departure_is_arrival_plus_work_before_that():
     t = datetime(2027, 3, 1, 12, tzinfo=UTC)
     c.inferred["s1"] = Inferred(t, None, t)
     now = t + timedelta(minutes=20)
-    r = project(p, c, rec(now, 1.0, 1.0, 0.2), now, None, 0.0, cfg)
+    r = project(p, c, rec(now, 1.0, 1.0, 0.2), now, None, cfg)
     assert row(r, "s1")["depart"] == "2027-03-01T13:30:00Z"
 
 
@@ -166,7 +166,7 @@ def test_editor_arrival_wins_over_inference():
     c.inferred["s1"] = Inferred(datetime(2027, 3, 1, 12, tzinfo=UTC), None, None)
     p = plan_with_default(s1=m.Actual(arrived=datetime(2027, 3, 1, 11, tzinfo=UTC)))
     now = datetime(2027, 3, 1, 12, 10, tzinfo=UTC)
-    r = project(p, c, rec(now, 1.0, 1.0, 0.1), now, None, 0.0, cfg)
+    r = project(p, c, rec(now, 1.0, 1.0, 0.1), now, None, cfg)
     assert r["state"] == "arrived" and row(r, "s1")["arrive"] == "2027-03-01T11:00:00Z"
     assert row(r, "s1")["inferred_arrived"] is False
     assert row(r, "s1")["depart"] == "2027-03-01T12:30:00Z"
@@ -179,7 +179,7 @@ def test_frozen_prefix_kept_and_not_projected():
         s1=m.Actual(arrived=T0 + timedelta(hours=9), departed=T0 + timedelta(hours=11)),
     )
     now = T0 + timedelta(hours=12)
-    r = project(p, c, rec(now, 1.5, 1.0, 10.0), now, None, 0.0, cfg)
+    r = project(p, c, rec(now, 1.5, 1.0, 10.0), now, None, cfg)
     assert r["target_id"] == "s2" and c.target(p).id == "s2"
     assert row(r, "p0")["projected"] is False and row(r, "s1")["projected"] is False
     assert row(r, "s1")["frozen"] is True and row(r, "s1")["delta_hours"] == 0
@@ -192,7 +192,7 @@ def test_delta_hours_against_planned():
     c = departed_cursor()
     p = plan_with_default()
     now = datetime(2027, 3, 1, 17, tzinfo=UTC)  # planned arrival at S1 was 16:29
-    r = project(p, c, rec(now, 0.5, 1.0, 10.0), now, None, 0.0, cfg)
+    r = project(p, c, rec(now, 0.5, 1.0, 10.0), now, None, cfg)
     planned = compute_schedule(p)
     expect = (now + timedelta(hours=3) - planned.rows[1].arrive).total_seconds() / 3600
     assert row(r, "s1")["delta_hours"] == pytest.approx(expect, abs=0.01)
@@ -253,7 +253,7 @@ def test_skipped_station_stays_target():
         c.update(p, rec(t + timedelta(hours=k), lat, 1.05, 10.0), t + timedelta(hours=k))
     assert c.target_id == "s1" and "s1" not in c.inferred
     now = t + timedelta(hours=3)
-    r = project(p, c, rec(now, 1.5, 1.05, 10.0), now, None, 0.0, cfg)
+    r = project(p, c, rec(now, 1.5, 1.05, 10.0), now, None, cfg)
     assert r["distance_nm"] > 29
 
 
@@ -264,7 +264,7 @@ def test_weather_block_target_projects_from_now():
     c.inferred["p0"] = Inferred(None, T0, T0)
     c.target_id = "wx"
     now = datetime(2027, 3, 1, 10, tzinfo=UTC)
-    r = project(p, c, rec(now, 0.1, 0.1, 8.0), now, None, 0.0, cfg)
+    r = project(p, c, rec(now, 0.1, 0.1, 8.0), now, None, cfg)
     assert row(r, "wx")["arrive"] == "2027-03-01T10:00:00Z" and r["distance_nm"] is None
     assert row(r, "wx")["depart"] == "2027-03-01T16:00:00Z"
 
@@ -281,7 +281,7 @@ def test_rebuild_from_log_and_editor_times_win():
     assert c.target_id == "s2"
     edited = plan_with_default(s1=m.Actual(departed=t + timedelta(minutes=30)))
     now = t + timedelta(hours=1)
-    r = project(edited, c, rec(now, 1.1, 1.0, 10.0), now, None, 0.0, cfg)
+    r = project(edited, c, rec(now, 1.1, 1.0, 10.0), now, None, cfg)
     assert (
         row(r, "s1")["depart"] == "2027-03-01T12:30:00Z"
         and row(r, "s1")["inferred_departed"] is False
@@ -317,7 +317,7 @@ def test_project_without_record_equals_saved_schedule():
     p = plan_with_default()
     c = Cursor(cfg)
     now = datetime(2027, 3, 1, 7, tzinfo=UTC)
-    r = project(p, c, None, now, None, 0.0, cfg)
+    r = project(p, c, None, now, None, cfg)
     planned = compute_schedule(p)
     assert [x["arrive"] for x in r["rows"]] == [
         pr.arrive.strftime("%Y-%m-%dT%H:%M:%SZ") for pr in planned.rows
@@ -332,7 +332,7 @@ def test_project_is_json_serializable():
     c = departed_cursor()
     p = plan_with_default()
     now = datetime(2027, 3, 1, 9, tzinfo=UTC)
-    r = project(p, c, rec(now, 0.5, 1.0, 10.0), now, None, 0.0, cfg)
+    r = project(p, c, rec(now, 0.5, 1.0, 10.0), now, None, cfg)
     text = json.dumps(r)  # the event stream dumps it without FastAPI's encoder
     assert '"arrive_position": {"lat": 1.0, "lon": 1.0}' in text
 
@@ -341,5 +341,5 @@ def test_project_error_without_port():
     p = m.Plan(items=items()[1:])
     c = Cursor(cfg)
     now = datetime(2027, 3, 1, 7, tzinfo=UTC)
-    r = project(p, c, None, now, None, 0.0, cfg)
+    r = project(p, c, None, now, None, cfg)
     assert "port" in r["error"] and r["rows"] == []

@@ -79,7 +79,7 @@ function renderAll() {
   renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers, live);
   renderDiff($("diff-panel"), state.plan, ui.comparePlan, ui.compare);
   renderParams($("params-panel"), state, ui);
-  if (ui.budgetOpen) renderBudget($("strip"), ui.result, { utc_offset_hours: cruise.config.utc_offset_hours, params: state.plan.params }, () => scheduleHandlers.toggleBudget());
+  if (ui.budgetOpen) renderBudget($("strip"), ui.result, () => scheduleHandlers.toggleBudget());
   renderVersions($("versions-panel"), cruise, ui, versionHandlers);
   renderActions();
   handle.setPlan(state.plan, ui.result, state.selection);

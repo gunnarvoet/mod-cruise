@@ -7,7 +7,7 @@ with actual times are frozen; the anchor overrides one item's departure.
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from modcruise import geo
+from modcruise import geo, sun
 from modcruise.models import (
     Hazard,
     Item,
@@ -77,22 +77,23 @@ def _item_work(item: Item, plan: Plan, warnings: list[str]) -> float:
 
 
 def _daylight_warning(
-    item: Item, arrive: datetime, depart: datetime, plan: Plan, utc_offset_hours: float
+    item: Item,
+    arrive_pos: Position | None,
+    depart_pos: Position | None,
+    arrive: datetime,
+    depart: datetime,
+    plan: Plan,
 ) -> str | None:
-    if not item.daylight_only:
+    if not item.daylight_only or arrive_pos is None:
         return None
-    w = plan.params.daylight
-    for t in (arrive, depart):
-        local = t + timedelta(hours=utc_offset_hours)
-        hour = local.hour + local.minute / 60.0
-        if not (w.start_hour <= hour <= w.end_hour):
-            return "outside daylight window"
+    a = (arrive_pos.lat, arrive_pos.lon)
+    b = a if depart_pos is None else (depart_pos.lat, depart_pos.lon)
+    if sun.dark_between(a, b, arrive, depart, plan.params.daylight.min_sun_elevation_deg):
+        return "in the dark"
     return None
 
 
-def compute_schedule(
-    plan: Plan, allowed_end: datetime | None = None, utc_offset_hours: float = 0.0
-) -> Schedule:
+def compute_schedule(plan: Plan, allowed_end: datetime | None = None) -> Schedule:
     """Compute arrival and departure times for every scheduled item.
 
     Parameters
@@ -101,8 +102,6 @@ def compute_schedule(
         Items in order; the first must be a port with a departure time.
     allowed_end : datetime, optional
         Latest allowed arrival at the final port, for the margin.
-    utc_offset_hours : float
-        Local clock offset from UTC, for the daylight warning only.
 
     Returns
     -------
@@ -174,8 +173,11 @@ def compute_schedule(
         if plan.anchor is not None and plan.anchor.item_id == item.id and actual.departed is None:
             depart = plan.anchor.depart
 
+        if depart < arrive and "departure before arrival" not in warnings:
+            warnings.append("departure before arrival")
+
         if isinstance(item, Station | Mooring | Tow | WeatherBlock):
-            dl = _daylight_warning(item, arrive, depart, plan, utc_offset_hours)
+            dl = _daylight_warning(item, arrive_pos or cursor_pos, depart_pos, arrive, depart, plan)
             if dl is not None:
                 warnings.append(dl)
 
@@ -204,9 +206,7 @@ def compute_schedule(
     return Schedule(rows=rows, end=end, allowed_end=allowed_end, margin_hours=margin)
 
 
-def drop_preview(
-    plan: Plan, item_id: str, allowed_end: datetime | None = None, utc_offset_hours: float = 0.0
-) -> Schedule:
+def drop_preview(plan: Plan, item_id: str, allowed_end: datetime | None = None) -> Schedule:
     """Schedule the plan as if ``item_id`` were removed, without changing the plan."""
     trimmed = plan.model_copy(update={"items": [it for it in plan.items if it.id != item_id]})
-    return compute_schedule(trimmed, allowed_end=allowed_end, utc_offset_hours=utc_offset_hours)
+    return compute_schedule(trimmed, allowed_end=allowed_end)

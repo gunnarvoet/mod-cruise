@@ -214,7 +214,6 @@ class LiveState:
                 self.record,
                 self.clock.now(),
                 self.cruise.config.allowed_end,
-                self.cruise.config.utc_offset_hours,
                 self.config,
             )
         self._publish(

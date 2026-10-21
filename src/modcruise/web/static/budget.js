@@ -1,5 +1,5 @@
 // The time budget strip: hour sums by category and one bar per UTC day with
-// the items as blocks, the daylight window shaded, and the moon glyph.
+// the items as blocks, daylight at the ship position shaded, and the moon glyph.
 
 import { moonTitle } from "./items.js";
 
@@ -34,20 +34,18 @@ function dayStartUtc(iso) {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
-// Fractions of a UTC day covered by the local daylight window, as [from, to]
-// pairs; two pairs when the window wraps past midnight UTC.
-export function daylightBands(startHour, endHour, utcOffsetHours) {
-  const norm = (x) => ((x % 24) + 24) % 24;
-  const a = norm(startHour - utcOffsetHours) / 24;
-  const b = norm(endHour - utcOffsetHours) / 24;
-  if (a < b) return [[a, b]];
-  return [
-    [0, b],
-    [a, 1],
-  ];
+// The light bands and the sunrise and sunset lines of one UTC day, as CSS
+// percentages, from the day's entry in result.daylight.
+export function lightMarks(day, light) {
+  const pct = (x) => (x * 100).toFixed(2);
+  const bands = (light?.bands ?? []).map(([a, c]) => ({ left: pct(a), width: pct(c - a) }));
+  const lines = ["rise", "set"].flatMap((kind) =>
+    (light?.[kind] ?? []).map((f) => ({ kind, left: pct(f), title: `sun${kind} ${new Date(day + f * DAY_MS).toISOString().slice(11, 16)} UTC` })),
+  );
+  return { bands, lines };
 }
 
-export function renderBudget(container, result, config, onClose) {
+export function renderBudget(container, result, onClose) {
   container.replaceChildren();
   const head = el("div", { class: "tools" }, el("h4", {}, "Time budget"));
   if (onClose) head.append(el("button", { class: "mini", onclick: onClose }, "×"));
@@ -67,15 +65,14 @@ export function renderBudget(container, result, config, onClose) {
   const t0 = dayStartUtc(rows[0].depart);
   const tEnd = new Date(result.end).getTime();
   const moonByDay = new Map((result.moon?.by_day ?? []).map((m) => [m.date, m]));
-  const daylight = config?.params?.daylight ?? {};
-  const bands = daylightBands(daylight.start_hour ?? 6, daylight.end_hour ?? 20, config?.utc_offset_hours ?? 0);
   for (let day = t0; day <= tEnd; day += DAY_MS) {
     const date = new Date(day).toISOString().slice(0, 10);
     const moon = moonByDay.get(date);
     const label = el("div", { class: "day-label" }, date.slice(5), " ", new Date(day).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }));
     if (moon) label.append(" ", el("span", { class: "moon", title: moonTitle(moon) }, moon.glyph));
     const bar = el("div", { class: "bar" });
-    for (const [a, c] of bands) bar.append(el("div", { class: "daylight", style: `left:${(a * 100).toFixed(2)}%;width:${((c - a) * 100).toFixed(2)}%` }));
+    const marks = lightMarks(day, result.daylight?.[date]);
+    for (const b of marks.bands) bar.append(el("div", { class: "daylight", style: `left:${b.left}%;width:${b.width}%` }));
     for (const r of rows) {
       const ra = new Date(r.arrive).getTime();
       const rd = new Date(r.depart).getTime();
@@ -86,9 +83,10 @@ export function renderBudget(container, result, config, onClose) {
       const width = Math.max(((to - from) / DAY_MS) * 100, 0.3);
       bar.append(el("div", { class: "seg", title: `${r.name} ${r.kind} ${r.arrive.slice(5, 16)} to ${r.depart.slice(5, 16)} UTC`, style: `left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;background:${KIND_COLOR[r.kind] ?? "#777"}` }));
     }
+    for (const l of marks.lines) bar.append(el("div", { class: `sunline ${l.kind}`, title: l.title, style: `left:${l.left}%` }));
     wrap.append(el("div", { class: "day" }, label, bar));
   }
   container.append(wrap);
-  const legend = el("div", { class: "hint" }, "bars are UTC days, the light band is local daylight from the cruise offset, blocks are items by kind: ", ...Object.entries(KIND_COLOR).flatMap(([k, c]) => [el("span", { class: "swatch", style: `background:${c}` }), ` ${k} `]));
+  const legend = el("div", { class: "hint" }, "bars are UTC days, the light band is daylight at the ship position with lines at sunrise and sunset, blocks are items by kind: ", ...Object.entries(KIND_COLOR).flatMap(([k, c]) => [el("span", { class: "swatch", style: `background:${c}` }), ` ${k} `]));
   container.append(legend);
 }

@@ -107,11 +107,33 @@ def test_anchor_overrides_departure():
     assert s.rows[1].depart == now
 
 
-def test_daylight_warning():
+def test_anchor_before_arrival_warns():
+    plan = m.Plan(
+        items=[_port("p0", T0), _station("s01"), _port("p1")],
+        anchor=m.Anchor(item_id="s01", depart=T0 + timedelta(hours=1)),
+    )
+    s = compute_schedule(plan)
+    assert "departure before arrival" in s.rows[1].warnings
+
+
+def test_daylight_warning_at_night():
     st = _station("s01", daylight_only=True)
-    # arrival at 14:00 UTC with offset -10 h is 04:00 local, before the 06:00 window start
-    s = compute_schedule(_plan(_port("p0", T0), st, _port("p1")), utc_offset_hours=-10)
-    assert "outside daylight window" in s.rows[1].warnings
+    # leaving at 20:00 UTC, arrival about 02:00 UTC at lon 0 near the equator
+    s = compute_schedule(_plan(_port("p0", T0 + timedelta(hours=12)), st, _port("p1")))
+    assert "in the dark" in s.rows[1].warnings
+
+
+def test_daylight_warning_quiet_by_day():
+    st = _station("s01", daylight_only=True)
+    s = compute_schedule(_plan(_port("p0", T0), st, _port("p1")))
+    assert "in the dark" not in s.rows[1].warnings
+
+
+def test_daylight_warning_when_work_spans_the_night():
+    # arrival by day, but 12 h of extra work runs into the night
+    st = _station("s01", daylight_only=True, extra_hours=12.0)
+    s = compute_schedule(_plan(_port("p0", T0), st, _port("p1")))
+    assert "in the dark" in s.rows[1].warnings
 
 
 def test_station_on_land_warns_instead_of_raising():
