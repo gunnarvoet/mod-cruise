@@ -204,3 +204,48 @@ test("read only makes apply a no-op and keeps the draft untouched", () => {
   assert.equal(s.plan.items[0].position.lat, 5);
 
 });
+
+test("dirty follows the saved snapshot, not the undo stack", () => {
+  const s = createState({ storage: stubStorage(), cruiseId: "c" });
+  s.load(plan());
+  s.apply("move", (p) => {
+    p.items[0].position.lat = 2;
+  });
+  s.undo();
+  assert.equal(s.dirty, false); // back at the saved plan
+  s.apply("noop", () => {});
+  assert.equal(s.dirty, false);
+  s.apply("move", (p) => {
+    p.items[0].position.lat = 2;
+  });
+  s.apply("back", (p) => {
+    p.items[0].position.lat = 1;
+  });
+  assert.equal(s.dirty, false);
+});
+
+test("a restored draft stays dirty through undo", () => {
+  const storage = stubStorage();
+  const a = createState({ storage, cruiseId: "c" });
+  a.load(plan());
+  a.apply("move", (p) => {
+    p.items[0].position.lat = 5;
+  });
+  const b = createState({ storage, cruiseId: "c" });
+  assert.equal(b.restoreDraft(), true);
+  b.apply("move", (p) => {
+    p.items[0].position.lat = 6;
+  });
+  b.undo();
+  assert.equal(b.plan.items[0].position.lat, 5);
+  assert.equal(b.dirty, true);
+});
+
+test("markSaved clears read only", () => {
+  const s = createState({ storage: stubStorage(), cruiseId: "c" });
+  s.load(plan());
+  s.readOnly = true;
+  s.markSaved({ ...plan(), meta: { ...plan().meta, version: 3 } });
+  assert.equal(s.readOnly, false);
+  assert.equal(s.baseVersion, 3);
+});

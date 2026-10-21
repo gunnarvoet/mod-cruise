@@ -11,7 +11,9 @@ export function createState({ storage, cruiseId }) {
   let readOnly = false;
   let undoStack = [];
   let redoStack = [];
-  let dirty = false;
+  // JSON of the plan as last loaded or saved; null after a draft restore, whose
+  // saved counterpart is unknown, so the draft counts as dirty until saved.
+  let savedJson = null;
 
   function emit(event, detail) {
     for (const fn of listeners[event] ?? []) fn(detail);
@@ -33,7 +35,8 @@ export function createState({ storage, cruiseId }) {
       return plan;
     },
     get dirty() {
-      return dirty;
+      if (plan === null) return false;
+      return savedJson === null || JSON.stringify(plan) !== savedJson;
     },
     get baseVersion() {
       return baseVersion;
@@ -58,7 +61,7 @@ export function createState({ storage, cruiseId }) {
       baseVersion = newPlan?.meta?.version ?? null;
       undoStack = [];
       redoStack = [];
-      dirty = false;
+      savedJson = JSON.stringify(plan);
       state.selection.clear();
       emit("change", { label: "load" });
     },
@@ -73,7 +76,6 @@ export function createState({ storage, cruiseId }) {
       undoStack.push(plan);
       redoStack = [];
       plan = next;
-      dirty = true;
       writeDraft();
       emit("change", { label });
     },
@@ -83,7 +85,6 @@ export function createState({ storage, cruiseId }) {
     revertLast() {
       if (!undoStack.length) return;
       plan = undoStack.pop();
-      dirty = undoStack.length > 0;
       writeDraft();
       emit("change", { label: "revert" });
     },
@@ -92,7 +93,6 @@ export function createState({ storage, cruiseId }) {
       if (!undoStack.length) return;
       redoStack.push(plan);
       plan = undoStack.pop();
-      dirty = undoStack.length > 0;
       writeDraft();
       emit("change", { label: "undo" });
     },
@@ -101,7 +101,6 @@ export function createState({ storage, cruiseId }) {
       if (!redoStack.length) return;
       undoStack.push(plan);
       plan = redoStack.pop();
-      dirty = true;
       writeDraft();
       emit("change", { label: "redo" });
     },
@@ -112,7 +111,8 @@ export function createState({ storage, cruiseId }) {
       baseVersion = savedPlan?.meta?.version ?? baseVersion;
       undoStack = [];
       redoStack = [];
-      dirty = false;
+      savedJson = JSON.stringify(plan);
+      readOnly = false; // a save or restore makes this plan the current one
       state.clearDraft();
       emit("change", { label: "saved" });
     },
@@ -126,7 +126,7 @@ export function createState({ storage, cruiseId }) {
       baseVersion = d.baseVersion ?? d.plan.meta?.version ?? null;
       undoStack = [];
       redoStack = [];
-      dirty = true;
+      savedJson = null;
       state.selection.clear();
       emit("change", { label: "draft" });
       return true;
