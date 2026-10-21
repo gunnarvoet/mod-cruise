@@ -401,3 +401,12 @@ def test_full_globe_window_with_a_stride_not_dividing_the_columns(grid_file_glob
     w = load_window(b._grids[0], [-180.0, 180.0, -90.0, 90.0], stride=5)  # 36 columns, 36 % 5 != 0
     assert w.lon.max() - w.lon.min() <= 360.0  # no pads beyond a window that already closes
     assert np.all(np.diff(w.lon) > 0)
+
+
+def test_interior_longitude_gap_is_named(tmp_path, grid_file_global):
+    from modcruise.grid import GridError
+
+    lon = np.concatenate([np.arange(-20.0, -14.99, 1.0), np.arange(10.0, 15.01, 1.0)])
+    b = _bathy_with(tmp_path, grid_file_global, lon)
+    with pytest.raises(GridError, match="jump 25 degrees between -15 and 10; not a regular grid"):
+        default_box(b)

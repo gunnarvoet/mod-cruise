@@ -244,3 +244,9 @@ def test_cf_projected_axes_in_kilometers_are_rejected(tmp_path):
     ds.to_netcdf(p)
     with pytest.raises(GridError, match="in meters or kilometers"):
         GridFile.open(p, "utm_km", GridSidecar())
+
+
+def test_interior_longitude_gap_is_named(tmp_path):
+    lon = np.array([-20.0, -19.0, -18.0, 10.0, 11.0, 12.0])
+    with pytest.raises(GridError, match="jump 28 degrees between -18 and 10; not a regular grid"):
+        GridFile.open(_write(tmp_path, lon=lon, name="gap.nc"), "gap", GridSidecar())
