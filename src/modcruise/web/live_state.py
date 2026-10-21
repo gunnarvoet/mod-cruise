@@ -161,6 +161,8 @@ class LiveState:
     # events ---------------------------------------------------------------
 
     def subscribe(self) -> asyncio.Queue:
+        # Never join() these queues: _drop_oldest removes items without task_done, so the
+        # queue's unfinished-task count drifts and a join would wait forever.
         q: asyncio.Queue = asyncio.Queue(maxsize=QUEUE_SIZE)
         self._subscribers.append(q)
         return q
@@ -321,7 +323,7 @@ class LiveState:
                 message = "feed ended"
                 if self._replay_done():
                     self.feed_error = "replay ended"
-                    print("position feed: replay ended", flush=True)
+                    print("warning: position feed: replay ended", flush=True)
                     self._publish("position", self.position_payload())
                     return
             except asyncio.CancelledError:

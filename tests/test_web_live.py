@@ -350,7 +350,7 @@ def test_subscriber_queue_is_bounded_and_keeps_non_position_events(fake_live):
     assert kinds[0] == "version" and kinds.count("position") == 255
 
 
-async def test_non_loop_replay_ends_the_consumer(ship_cruise_dir):
+async def test_non_loop_replay_ends_the_consumer(ship_cruise_dir, capsys):
     import asyncio
 
     from modcruise.cruise import Cruise
@@ -373,6 +373,7 @@ async def test_non_loop_replay_ends_the_consumer(ship_cruise_dir):
     assert cruise.config.feed.kind == "replay" and not cruise.config.feed.loop
     await asyncio.wait_for(live._consume(), 1)  # returns instead of retrying forever
     assert live.feed_error == "replay ended"
+    assert "warning: position feed: replay ended" in capsys.readouterr().out
 
 
 async def test_version_watcher_skips_the_rebuild_the_save_route_already_did(
