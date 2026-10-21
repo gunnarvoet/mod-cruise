@@ -196,8 +196,12 @@ class LiveState:
                 )
         interval = 10.0 if self.feed_config is None else self.feed_config.log_interval_s
         if self._last_logged is None or (rec.time - self._last_logged).total_seconds() >= interval:
-            append_record(self.track_dir, rec)
-            self._last_logged = rec.time
+            try:
+                append_record(self.track_dir, rec)
+                self._last_logged = rec.time
+            except OSError as e:  # full disk, read-only mount: the fix still moves the cursor
+                log.exception("position log not written")
+                self.feed_error = f"position log not written: {e}"
         changed = self.plan is not None and self.cursor.update(self.plan, rec, self.clock.now())
         if changed or first:
             self.recompute()

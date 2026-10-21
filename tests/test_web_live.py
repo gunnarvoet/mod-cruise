@@ -304,3 +304,19 @@ async def test_version_watcher_survives_a_bad_current_file(ship_cruise_dir, plan
     ev = await asyncio.wait_for(q.get(), 2)
     assert ev["event"] == "version" and ev["data"]["current_version"] == 3
     task.cancel()
+
+
+def test_log_write_failure_keeps_the_cursor_moving(fake_live, monkeypatch):
+    def boom(track_dir, rec):
+        raise OSError("[Errno 28] No space left on device")
+
+    monkeypatch.setattr("modcruise.web.live_state.append_record", boom)
+    q = fake_live.subscribe()
+    t = datetime(2027, 3, 1, 10, tzinfo=UTC)
+    r = rec(t, 0.1, 0.1, 9.0)
+    fake_live.on_record(r, t)
+    assert fake_live.record is r
+    assert "No space left" in fake_live.feed_error
+    kinds = [q.get_nowait()["event"] for _ in range(q.qsize())]
+    assert "position" in kinds
+    assert fake_live.snapshot()["feed"]["error"] == fake_live.feed_error
