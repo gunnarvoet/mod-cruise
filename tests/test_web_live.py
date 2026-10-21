@@ -272,3 +272,35 @@ def test_replay_lifespan_starts_feed(ship_cruise_dir):
         assert r["now"].startswith("2025-10-26")  # replay clock
         assert r["record"]["time"] >= "2025-10-26T09:00:00Z"
     assert read_all(ship_cruise_dir / "track")  # the replay was logged
+
+
+async def test_version_watcher_survives_a_bad_current_file(ship_cruise_dir, plan_json):
+    import asyncio
+
+    from modcruise.cruise import Cruise
+    from modcruise.models import Plan
+    from modcruise.web.live_state import FakeClock, LiveState
+
+    cruise = Cruise.open(ship_cruise_dir)
+    live = LiveState(
+        cruise,
+        cruise.config.projection,
+        cruise.config.feed,
+        FakeClock(datetime(2027, 3, 1, 10, tzinfo=UTC)),
+        None,
+    )
+    q = live.subscribe()
+    task = asyncio.create_task(live.watch_versions(interval=0.01))
+    await asyncio.sleep(0.03)
+    current = ship_cruise_dir / "plan" / "current"
+    current.write_text("vX\n")  # a hand edit or a partial write by another process
+    await asyncio.sleep(0.05)
+    assert not task.done()
+    assert q.qsize() == 0  # garbage is not a version change
+    current.write_text("v0002")  # no trailing newline, same version as before
+    await asyncio.sleep(0.03)
+    assert q.qsize() == 0
+    cruise.save(Plan.model_validate(plan_json), author="other", message="after repair")
+    ev = await asyncio.wait_for(q.get(), 2)
+    assert ev["event"] == "version" and ev["data"]["current_version"] == 3
+    task.cancel()
