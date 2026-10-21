@@ -335,3 +335,30 @@ def test_fixed_arrival_on_first_port_ignored():
     s = compute_schedule(_plan(first, _station("s01"), _port("p1")))
     assert s.rows[0].arrive == T0 and s.rows[0].idle_hours == 0
     assert s.rows[0].warnings == ["fixed arrival ignored on the first port"]
+
+
+def test_anchor_departure_wins_over_a_later_fixed_arrival():
+    fixed = T0 + timedelta(hours=40)
+    now = T0 + timedelta(hours=12)
+    plan = m.Plan(
+        items=[_port("p0", T0), _station("s01"), _end_port("p1", fixed)],
+        anchor=m.Anchor(item_id="s01", depart=now),
+    )
+    s = compute_schedule(plan)
+    stn, end = s.rows[1], s.rows[2]
+    assert stn.depart == now and stn.idle_hours == 0
+    assert end.arrive == fixed
+    assert end.leg_free_hours == pytest.approx(40 - 12 - end.steam_hours, abs=1e-6)
+    assert end.warnings == [
+        f"early by {end.leg_free_hours:.1f} h for the fixed arrival, to lose under way"
+    ]
+
+
+def test_mid_cruise_port_departure_wins_over_a_later_fixed_arrival():
+    fixed = T0 + timedelta(hours=40)
+    later = T0 + timedelta(hours=10)
+    mid = m.Port(id="pm", name="Mid", position=m.Position(lat=1, lon=0), depart=later)
+    s = compute_schedule(_plan(_port("p0", T0), mid, _end_port("p1", fixed)))
+    assert s.rows[1].depart == later and s.rows[1].idle_hours == 0
+    assert s.rows[2].arrive == fixed
+    assert s.rows[2].leg_free_hours == pytest.approx(40 - 10 - s.rows[2].steam_hours, abs=1e-6)

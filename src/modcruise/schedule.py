@@ -167,6 +167,24 @@ def leg_free_warning(item: Item, hours: float) -> str:
     return f"early by {hours:.1f} h for the {_target_name(item)}, to lose under way"
 
 
+def _departure_pinned(plan: Plan, first: Port, prev: ScheduleRow) -> bool:
+    """Whether the previous row's departure is a time the user fixed.
+
+    An anchor (``restart from now``) or an honored mid-cruise ``Port.depart`` is a fact
+    the schedule reports around; a wait for a later fixed arrival must not move it.
+    The first port is excluded on purpose: its departure moves for a wait.
+    """
+    if plan.anchor is not None and plan.anchor.item_id == prev.item_id:
+        return True
+    item = plan.item(prev.item_id)
+    return (
+        isinstance(item, Port)
+        and item is not first
+        and item.depart is not None
+        and prev.depart == item.depart
+    )
+
+
 def compute_schedule(plan: Plan, allowed_end: datetime | None = None) -> Schedule:
     """Compute arrival and departure times for every scheduled item.
 
@@ -239,7 +257,7 @@ def compute_schedule(plan: Plan, allowed_end: datetime | None = None) -> Schedul
                 # wait at the item before; if it already left, the leg has the free time
                 prev = rows[-1]
                 wait = target - arrive
-                if prev.frozen:
+                if prev.frozen or _departure_pinned(plan, first, prev):
                     leg_free = wait.total_seconds() / 3600.0
                     warnings.append(leg_free_warning(item, leg_free))
                 else:
