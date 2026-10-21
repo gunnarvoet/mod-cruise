@@ -20,7 +20,7 @@ from PIL import Image
 from modcruise import geo
 from modcruise.bathymetry import Bathymetry, _Grid
 from modcruise.cruise import Cruise, _write_toml
-from modcruise.grid import Window
+from modcruise.grid import GridError, Window
 
 TILE = 256
 MAX_LAT = 85.05112878
@@ -240,6 +240,8 @@ class TileCache:
 
 def _grids(bathy: Bathymetry) -> tuple[list[_Grid], _Grid]:
     grids = bathy._grids
+    if not grids:
+        raise GridError("no bathymetry grids in cruise.toml")
     name = getattr(bathy, "global_name", None)
     g = next((x for x in grids if x.name == name), grids[-1])
     return [x for x in grids if x is not g], g
@@ -307,7 +309,7 @@ def default_box(bathy: Bathymetry) -> list[float]:
     """The union of the regional grids' extents plus a margin, west, east, south, north."""
     regs, _ = _grids(bathy)
     if not regs:
-        raise ValueError("no regional grid to take the basemap box from; set basemap.box")
+        raise GridError("no regional grid to take the basemap box from; set basemap.box")
     lons = np.concatenate([[geo.normalize_lon(v) for v in g.lon_nodes] for g in regs])
     lats = np.concatenate([g.lat_nodes for g in regs])
     m = BOX_MARGIN_DEG

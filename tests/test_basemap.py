@@ -9,6 +9,7 @@ from modcruise.basemap import (
     build,
     colormap_stops,
     decode_terrain_rgb,
+    default_box,
     encode_terrain_rgb,
     pixel_centers,
     render_tile,
@@ -282,3 +283,25 @@ def test_render_tile_regional_grid_stays_in_its_longitude_span(
     i, j = _px(lats, lons, 2.0, -6.5)  # just beyond the first node, past the half cell
 
     assert tile[i, j] == pytest.approx(-3000.0)
+
+
+def test_cli_basemap_without_grids_prints_an_error(tmp_path, capsys):
+    cfg = CruiseConfig(name="Empty", ship="RRS Test", cruise_id="EM01")
+    Cruise.init(tmp_path / "e", cfg)
+    assert cli.main(["basemap", str(tmp_path / "e")]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error:") and "no bathymetry grids" in err
+
+
+def test_default_box_without_a_regional_grid_is_a_grid_error(tmp_path, grid_file_global):
+    from modcruise.grid import GridError
+
+    cfg = CruiseConfig(
+        name="G",
+        ship="RRS Test",
+        cruise_id="G01",
+        bathymetry=[GridSpec(name="glob", path=grid_file_global, global_=True)],
+    )
+    c = Cruise.init(tmp_path / "g", cfg)
+    with pytest.raises(GridError):
+        default_box(c.bathymetry)
