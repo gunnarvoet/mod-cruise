@@ -130,6 +130,19 @@ class Merger:
             log.warning("coordinate refused (needs ddmm.m,N and dddmm.m,E zero padded): %s", text)
             self._bad_coord = text
 
+    def _day(self) -> date:
+        """The date for a fix that has none of its own.
+
+        The last RMC date while it is within a day of the clock, else the clock's date.
+        An RMC date that never expired froze a GGA-only feed after day one: every fix was
+        stamped a day old, the midnight correction spans one day only, and the stale
+        records were dropped.
+        """
+        today = self._now().date()
+        if self.rmc_date is not None and abs((self.rmc_date - today).days) <= 1:
+            return self.rmc_date
+        return today
+
     def feed(self, line: str) -> PositionRecord | None:
         parsed = parse_line(line)
         if parsed is None:
@@ -167,7 +180,7 @@ class Merger:
                 return None
             if clock is None:
                 return None
-            day = self.rmc_date or self._now().date()
+            day = self._day()
             return self._record(day, clock, lat, lon, "GGA", dated=False)
         if kind == "RMC":
             if f[1] != "A":
@@ -183,13 +196,16 @@ class Merger:
                 self.sog_kn = _float(f[6])
             if f[7]:
                 self.cog = _float(f[7])
+            dated = False
             if len(f[8]) == 6:
                 try:
                     self.rmc_date = date(2000 + int(f[8][4:6]), int(f[8][2:4]), int(f[8][0:2]))
+                    dated = True
                 except ValueError:
                     pass
-            day = self.rmc_date or self._now().date()
-            return self._record(day, clock, lat, lon, "RMC", dated=len(f[8]) == 6)
+            # a sentence carrying its own date keeps it whatever the clock says
+            day = self.rmc_date if dated else self._day()
+            return self._record(day, clock, lat, lon, "RMC", dated=dated)
         return None
 
     def _record(

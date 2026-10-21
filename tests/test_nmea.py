@@ -54,7 +54,8 @@ def test_dpt_offset_to_the_waterline_is_added():
 
 
 def test_merger_rmc_sets_date_and_drops_void():
-    m = Merger(["GGA", "RMC"])
+    # the clock is on the RMC's day: the GGA that follows takes the RMC date
+    m = Merger(["GGA", "RMC"], now=lambda: datetime(2025, 10, 26, 14, 32, tzinfo=UTC))
     assert m.feed(RMC_VOID) is None
     r = m.feed(RMC_OK)
     assert r.time.date() == date(2025, 10, 26) and r.sog_kn == 9.8 and r.source == "udp:RMC"
@@ -159,3 +160,22 @@ def test_rejected_coordinate_is_logged_once(caplog):
         assert m.feed(with_checksum(GGA)) is not None
     hits = [r for r in caplog.records if "coordinate" in r.message]
     assert len(hits) == 1 and "1652.8000" in hits[0].message
+
+
+def test_merger_gga_two_days_after_the_last_rmc_uses_the_clock():
+    # GGA-only after day one: the RMC date from the 26th must not stamp the 28th's fixes
+    clock = [datetime(2025, 10, 26, 10, 0, 0, tzinfo=UTC)]
+    m = Merger(["GGA", "RMC"], now=lambda: clock[0])
+    m.feed("$GPRMC,100000.00,A,3241.2000,N,01652.8000,W,9.8,284.5,261025,,,A")
+    clock[0] = datetime(2025, 10, 28, 10, 0, 0, tzinfo=UTC)
+    r = m.feed("$GPGGA,100005.00,3241.2000,N,01652.8000,W,1,09,0.9,12.3,M,45.0,M,,")
+    assert r.time == datetime(2025, 10, 28, 10, 0, 5, tzinfo=UTC)
+
+
+def test_merger_rmc_without_a_date_two_days_after_the_last_dated_rmc_uses_the_clock():
+    clock = [datetime(2025, 10, 26, 10, 0, 0, tzinfo=UTC)]
+    m = Merger(["RMC"], now=lambda: clock[0])
+    m.feed("$GPRMC,100000.00,A,3241.2000,N,01652.8000,W,9.8,284.5,261025,,,A")
+    clock[0] = datetime(2025, 10, 28, 10, 0, 0, tzinfo=UTC)
+    r = m.feed("$GPRMC,100005.00,A,3241.2000,N,01652.8000,W,9.8,284.5,,,,A")
+    assert r.time == datetime(2025, 10, 28, 10, 0, 5, tzinfo=UTC)
