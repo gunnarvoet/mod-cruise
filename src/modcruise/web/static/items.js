@@ -2,10 +2,27 @@
 
 import { newId } from "./geo.js";
 
-export const POSITIONED = new Set(["port", "waypoint", "station", "mooring"]);
+// Remove items by id. The anchor goes with its item, so the plan stays valid: every
+// compute validates that the anchor names an item.
+export function removeItems(plan, ids) {
+  const gone = ids instanceof Set ? ids : new Set(ids);
+  plan.items = plan.items.filter((it) => !gone.has(it.id));
+  if (plan.anchor && gone.has(plan.anchor.item_id)) plan.anchor = null;
+  return plan;
+}
 
-export function isPositioned(item) {
-  return POSITIONED.has(item.kind) || item.kind === "tow";
+// A new array with fromId moved before toId, or to the end when toId is null. The same
+// array comes back when there is nothing to do.
+export function reorder(items, fromId, toId) {
+  if (fromId === toId) return items;
+  const from = items.findIndex((it) => it.id === fromId);
+  if (from < 0) return items;
+  if (toId !== null && !items.some((it) => it.id === toId)) return items;
+  const out = items.slice();
+  const [moved] = out.splice(from, 1);
+  const to = toId === null ? out.length : out.findIndex((it) => it.id === toId);
+  out.splice(to, 0, moved);
+  return out;
 }
 
 // [[lat, lon], ...] for any item kind; empty for weather blocks.

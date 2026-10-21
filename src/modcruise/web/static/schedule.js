@@ -1,7 +1,7 @@
 // The left column: the ordered schedule with computed times, add buttons, and
 // the plan-level actions.
 
-import { fmtHours, fmtTime, kindSummary, moonTitle, newItem, nextName, KIND_PREFIX } from "./items.js";
+import { fmtHours, fmtTime, kindSummary, moonTitle, newItem, nextName, reorder, KIND_PREFIX } from "./items.js";
 
 const el = (tag, attrs = {}, ...children) => {
   const node = document.createElement(tag);
@@ -81,10 +81,7 @@ export function renderSchedule(container, state, result, handlers, live = null) 
       if (!dragId || dragId === item.id) return;
       const from = dragId;
       state.apply("reorder", (p) => {
-        const idx = p.items.findIndex((it) => it.id === from);
-        const [moved] = p.items.splice(idx, 1);
-        const to = p.items.findIndex((it) => it.id === item.id);
-        p.items.splice(to, 0, moved);
+        p.items = reorder(p.items, from, item.id);
       });
     });
     const moon = result?.moon?.by_item?.[item.id];

@@ -3,7 +3,7 @@
 
 import { bearingDeg, distanceNm, formatLat, formatLon, parseCoord } from "./geo.js";
 import { diffPlans } from "./diff.js";
-import { fmtTime, itemPositions, newItem } from "./items.js";
+import { fmtTime, itemPositions, newItem, removeItems } from "./items.js";
 
 const el = (tag, attrs = {}, ...children) => {
   const node = document.createElement(tag);
@@ -271,9 +271,7 @@ export function renderItemPanel(container, state, item, result, handlers, live =
   actions.append(
     el("button", { class: "tool", onclick: () => handlers.duplicate(item.id) }, "duplicate"),
     el("button", { class: "tool", onclick: () => {
-      state.apply("delete", (p) => {
-        p.items = p.items.filter((x) => x.id !== item.id);
-      });
+      state.apply("delete", (p) => removeItems(p, [item.id]));
       state.clearSelection();
     } }, "delete"),
   );

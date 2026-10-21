@@ -3,7 +3,7 @@
 // more modes through `editor.registerMode`.
 
 import { bearingDeg, formatLat, formatLon, fromLocal, toLocal } from "./geo.js";
-import { itemPositions, newItem, nextName, KIND_PREFIX } from "./items.js";
+import { itemPositions, newItem, nextName, removeItems, KIND_PREFIX } from "./items.js";
 
 const EMPTY = { type: "FeatureCollection", features: [] };
 const SNAP_RADIUS_NM = 2;
@@ -184,9 +184,7 @@ export function setupEditing(editor) {
     if (ev.key === "s" || ev.key === "S") snapKey = true;
     if ((ev.key === "Delete" || ev.key === "Backspace") && state.selection.size) {
       const ids = new Set(state.selection);
-      state.apply("delete", (p) => {
-        p.items = p.items.filter((it) => !ids.has(it.id));
-      });
+      state.apply("delete", (p) => removeItems(p, ids));
       state.clearSelection();
     }
   });

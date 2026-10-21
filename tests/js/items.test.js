@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { removeItems, reorder } from "../../src/modcruise/web/static/items.js";
+
+const items = () => [{ id: "a" }, { id: "b" }, { id: "c" }];
+
+test("removeItems drops the items and a dangling anchor", () => {
+  const p = { items: items(), anchor: { item_id: "b", depart: "2027-03-01T00:00:00Z" } };
+  removeItems(p, new Set(["b", "c"]));
+  assert.deepEqual(p.items.map((i) => i.id), ["a"]);
+  assert.equal(p.anchor, null);
+});
+
+test("removeItems keeps an anchor on a surviving item", () => {
+  const p = { items: items(), anchor: { item_id: "a", depart: "2027-03-01T00:00:00Z" } };
+  removeItems(p, ["c"]);
+  assert.equal(p.anchor.item_id, "a");
+});
+
+test("reorder inserts before the target or at the end", () => {
+  assert.deepEqual(reorder(items(), "c", "a").map((i) => i.id), ["c", "a", "b"]);
+  assert.deepEqual(reorder(items(), "a", null).map((i) => i.id), ["b", "c", "a"]);
+  const same = items();
+  assert.equal(reorder(same, "a", "a"), same);
+  assert.equal(reorder(same, "zz", "a"), same);
+  assert.equal(reorder(same, "a", "zz"), same);
+});
