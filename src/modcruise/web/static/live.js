@@ -168,7 +168,8 @@ const NOT_TEXT_INPUT = new Set(["button", "submit", "checkbox", "radio"]);
 export function isTypingIn(active, containers) {
   if (!shouldDeferRender(active, containers)) return false;
   const tag = active.tagName;
-  if (tag === "TEXTAREA") return true; // a select is picked at once, nothing half-typed
+  // a select counts too: arrow keys step its value and a panel rebuild would drop the focus
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
   return tag === "INPUT" && !NOT_TEXT_INPUT.has(active.type);
 }
 

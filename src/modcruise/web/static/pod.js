@@ -112,7 +112,14 @@ document.getElementById("item-notes").addEventListener("click", () => {
   itemNotes = !itemNotes;
   load();
 });
-document.getElementById("print").addEventListener("click", () => window.print());
+// the print copy follows the textarea even when printing starts mid-typing (Ctrl+P)
+window.addEventListener("beforeprint", () => {
+  document.getElementById("notes-print").textContent = notes.value;
+});
+document.getElementById("print").addEventListener("click", () => {
+  notes.blur(); // save first, so the printout and the stored notes agree
+  window.print();
+});
 // wait for a notes save the click's blur started, so the file carries them
 document.getElementById("latex").addEventListener("click", async () => {
   await saving;

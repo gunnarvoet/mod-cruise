@@ -112,7 +112,8 @@ test("only text entry defers a render, not a focused button", () => {
   const select = { inPanel: true, tagName: "SELECT" };
   const outside = { inPanel: false, tagName: "INPUT", type: "text" };
   assert.equal(isTypingIn(text, [panel]), true);
-  assert.equal(isTypingIn(select, [panel]), false); // a pick is done at once, nothing to lose
+  // a select counts: arrow keys change it one step at a time and a panel rebuild would drop its focus
+  assert.equal(isTypingIn(select, [panel]), true);
   assert.equal(isTypingIn(area, [panel]), true);
   assert.equal(isTypingIn(button, [panel]), false);
   assert.equal(isTypingIn(check, [panel]), false);

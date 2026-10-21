@@ -105,6 +105,11 @@ tr.item-note td {
   margin: 15mm;
 }
 
+.hint {
+  color: #666;
+  font-size: 0.9em;
+}
+
 @media print {
   body {
     background: #fff;
@@ -114,11 +119,6 @@ tr.item-note td {
   .note textarea,
   #notes-status {
     display: none;
-  }
-
-  .hint {
-    color: #666;
-    font-size: 0.9em;
   }
 
   #notes-print {
