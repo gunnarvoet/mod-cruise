@@ -345,14 +345,22 @@ class GridFile:
                 "outside -90 to 90; not a geographic grid"
             )
         dlat = _step(lat_nodes, name, "latitude")
-        lon_norm = np.array([geo.normalize_lon(v) for v in lon_raw])
+        lon_norm = geo.normalize_lons(lon_raw)
         # sorted unique nodes with the index of each one's first occurrence, so a global
         # file carrying both 0 and 360 keeps one column for that longitude
         lon_sorted, lon_order = np.unique(lon_norm, return_index=True)
         if lon_sorted.size < 2:
             raise GridError(f"{name}: grid needs at least two rows and two columns")
         dlon = _step(lon_sorted, name, "longitude")
-        if float(np.diff(lon_sorted).max()) > 3.0 * dlon:
+        lon_gaps = np.diff(lon_sorted)
+        k = int(lon_gaps.argmax())
+        if float(lon_gaps[k]) > 3.0 * dlon:
+            if lon_sorted[0] > -180.0 + dlon or lon_sorted[-1] < 180.0 - 2.0 * dlon:
+                # the gap is inside the grid's own range, not at the dateline
+                raise GridError(
+                    f"{name}: longitude nodes jump {lon_gaps[k]:g} degrees between "
+                    f"{lon_sorted[k]:g} and {lon_sorted[k + 1]:g}; not a regular grid"
+                )
             raise GridError(f"{name}: grid crosses the antimeridian")
         lat_desc = bool(lat_nodes[0] > lat_nodes[-1])
         lat_asc = lat_nodes[::-1] if lat_desc else lat_nodes

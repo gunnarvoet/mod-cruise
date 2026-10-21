@@ -8,6 +8,8 @@ import math
 import re
 from typing import Literal
 
+import numpy as np
+
 EARTH_RADIUS_KM = 6371.0
 KM_PER_NM = 1.852
 NM_PER_DEG = 60.0
@@ -33,6 +35,19 @@ def normalize_lon(lon: float) -> float:
     if -180.0 <= lon < 180.0:
         return lon
     return ((lon + 180.0) % 360.0) - 180.0
+
+
+def normalize_lons(lons) -> np.ndarray:
+    """`normalize_lon` over an array: a new float array in ``[-180, 180)``.
+
+    Values already in range are copied as they are, so they keep their exact decimal;
+    only the others are wrapped. One pass over a 86400-node axis instead of a Python
+    call per node.
+    """
+    out = np.array(lons, dtype=float)
+    wrap = (out < -180.0) | (out >= 180.0)
+    out[wrap] = ((out[wrap] + 180.0) % 360.0) - 180.0
+    return out
 
 
 def distance_nm(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

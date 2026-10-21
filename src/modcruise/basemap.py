@@ -138,7 +138,7 @@ def _unwrapped_lons(grid: _Grid) -> np.ndarray:
     added back, so a grid stored 170 to 180 stays 170 to 180. A grid that crosses 180 is
     refused: every tile, cover, and window would need the frame beyond 180.
     """
-    norm = np.array([geo.normalize_lon(v) for v in grid.lon_nodes], dtype=float)
+    norm = geo.normalize_lons(grid.lon_nodes)
     step = grid.half_dlon * 2.0
     if norm.size < 2 or step <= 0:
         return norm
@@ -150,6 +150,12 @@ def _unwrapped_lons(grid: _Grid) -> np.ndarray:
     out = norm.copy()
     out[out <= s[k]] += 360.0
     if out.max() > 180.0 + grid.half_dlon * (1 + 1e-9):
+        if s[0] > -180.0 + step or s[-1] < 180.0 - 2.0 * step:
+            # the gap is inside the grid's own range, not at the dateline
+            raise GridError(
+                f"{grid.name}: longitude nodes jump {gaps[k]:g} degrees between {s[k]:g} "
+                f"and {s[k + 1]:g}; not a regular grid"
+            )
         raise GridError(
             f"{grid.name}: regional grid crosses the antimeridian; the basemap builder "
             "supports grids ending at 180 but not crossing it"

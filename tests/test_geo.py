@@ -135,3 +135,13 @@ def test_segment_distance_to_a_hazard_antipodal_to_the_leg():
     assert 10600 < d < 10800  # 178 degrees of longitude at the equator, not 30 nm
     d2 = geo.segment_segment_distance_nm((0.0, 179.0), (0.0, -179.0), (0.5, -1.0), (0.5, 1.0))
     assert 10600 < d2 < 10800
+
+
+def test_normalize_lons_matches_the_scalar_rule_and_keeps_in_range_values_exact():
+    import numpy as np
+
+    lons = np.array([-180.0, -16.9142, 0.1 + 0.2, 179.999, 180.0, 360.0, -200.0, 540.5])
+    out = geo.normalize_lons(lons)
+    assert out.tolist() == [geo.normalize_lon(v) for v in lons.tolist()]
+    assert out[1] == lons[1] and out[2] == lons[2]  # in range: the same bits
+    assert out.dtype == float and out is not lons
