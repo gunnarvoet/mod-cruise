@@ -22,5 +22,6 @@ export function visibleVersions(versions, { current = null, viewing = null, comp
       hidden += 1;
     }
   });
+  if (gap) rows.push({ gap }); // hidden versions older than the last kept row
   return { rows, hidden };
 }

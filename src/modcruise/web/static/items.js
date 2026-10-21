@@ -62,15 +62,15 @@ export function fmtClock(iso) {
 }
 
 // A FeatureCollection of a line through [[lat, lon], ...] (only with more than one point,
-// a one-point LineString is invalid GeoJSON) and one Point per vertex. Every feature
-// carries `props`; the last point also carries `{ label: lastLabel }` when given.
-export function lineCollection(latlons, { props = {}, lastLabel = null } = {}) {
-  const coords = latlons.map(([a, b]) => [b, a]);
+// a one-point LineString is invalid GeoJSON) and one Point per vertex. The last point
+// carries `{ label: lastLabel }` when given.
+export function lineCollection(latlons, { lastLabel = null } = {}) {
+  const coords = latlons.map(([lat, lon]) => [lon, lat]);
   const features = [];
-  if (coords.length > 1) features.push({ type: "Feature", properties: { ...props }, geometry: { type: "LineString", coordinates: coords } });
+  if (coords.length > 1) features.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } });
   coords.forEach((c, k) => {
     const last = k === coords.length - 1 && lastLabel != null;
-    const properties = last ? { ...props, label: lastLabel } : { ...props };
+    const properties = last ? { label: lastLabel } : {};
     features.push({ type: "Feature", properties, geometry: { type: "Point", coordinates: c } });
   });
   return { type: "FeatureCollection", features };

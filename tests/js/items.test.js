@@ -31,12 +31,13 @@ test("fmtClock takes the HH:MM of an ISO time", () => {
   assert.equal(fmtClock(null), "");
 });
 
-test("lineCollection builds the line and its vertices with props and an end label", () => {
-  const fc = lineCollection([[1, 2], [3, 4]], { props: { kind: "measure" }, lastLabel: "12.0 nm" });
+test("lineCollection builds the line and its vertices with an end label", () => {
+  const fc = lineCollection([[1, 2], [3, 4]], { lastLabel: "12.0 nm", props: { kind: "ignored" } });
   assert.equal(fc.features.length, 3);
   assert.deepEqual(fc.features[0].geometry, { type: "LineString", coordinates: [[2, 1], [4, 3]] });
-  assert.deepEqual(fc.features[1].properties, { kind: "measure" });
-  assert.deepEqual(fc.features[2].properties, { kind: "measure", label: "12.0 nm" });
+  assert.deepEqual(fc.features[0].properties, {}); // no caller passes properties: the option is gone
+  assert.deepEqual(fc.features[1].properties, {});
+  assert.deepEqual(fc.features[2].properties, { label: "12.0 nm" });
   assert.equal(lineCollection([[1, 2]]).features.length, 1); // a single point has no line
 });
 
