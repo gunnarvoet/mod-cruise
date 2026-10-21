@@ -59,7 +59,6 @@ window.appState = state;
 
 const ui = {
   result: null,
-  prevResult: null,
   viewing: null, // version number when a version is open read-only
   compare: null,
   comparePlan: null,
@@ -217,7 +216,6 @@ const queue = createComputeQueue({
   isGated: (label) => !UNGATED.includes(label),
   baseline: () => ui.result?.violations ?? null,
   onResult(result, { superseded }) {
-    ui.prevResult = ui.result;
     ui.result = result;
     if (superseded) return; // a newer plan is about to compute: its result is the one to draw
     const typing = typingPanels();

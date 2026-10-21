@@ -88,6 +88,10 @@ test("a refusal reverts to the request depth, reports a later edit, and queues t
   assert.equal(h.pendingComputes.length, 0);
 });
 
+// An undo in a burst means the next result cannot be pinned on one edit: the compute
+// runs ungated, so a violation a later move introduces is not refused (it shows in
+// the result as the new baseline). Gating it would blame the move for a violation the
+// undo brought back and revert the move for nothing.
 test("an ungated pending label is kept under a later gated one, a gated one is replaced", async () => {
   const h = harness({ gated: (l) => l !== "undo" });
   h.q.run("a");
@@ -113,4 +117,21 @@ test("a moved generation skips the gate", async () => {
   h.settle("A", [v("s1:cable", "hard")]);
   await h.tick();
   assert.deepEqual(h.events, [["result", "A", false]]);
+});
+
+test("a held superseded result is delivered when the follow-up compute fails", async () => {
+  const h = harness();
+  h.q.run("a");
+  h.q.run("b");
+  h.settle("A");
+  await h.tick();
+  assert.deepEqual(h.events, [["result", "A", true]]); // held: not drawn yet
+  h.fail("link down");
+  await h.tick();
+  // the screen gets A after all, before the error
+  assert.deepEqual(h.events.slice(1), [["result", "A", false], ["error", "link down"]]);
+  h.q.run("c");
+  h.fail("still down");
+  await h.tick();
+  assert.deepEqual(h.events.at(-1), ["error", "still down"]); // delivered once, not again
 });

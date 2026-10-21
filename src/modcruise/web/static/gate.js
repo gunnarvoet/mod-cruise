@@ -21,11 +21,15 @@ export function freshHardViolations(before, after) {
 export function createComputeQueue({ compute, snapshot, isGated, baseline, onResult, onRefused, onError }) {
   let inFlight = false;
   let pending = null;
+  let held = null; // a result delivered as superseded and not drawn yet
 
   async function run(label) {
     if (inFlight) {
-      // an undo or load in the burst means the next result cannot be pinned on one
-      // edit: an ungated label that is already waiting stays
+      // An undo or load in the burst means the next result cannot be pinned on one
+      // edit, so an ungated label that is already waiting stays and the next compute
+      // runs ungated. A violation a later edit in the burst introduces is then not
+      // refused: it shows in the result and becomes the baseline. Gating that compute
+      // would blame the edit for a violation the undo brought back and revert it.
       if (pending === null || isGated(pending)) pending = label;
       return;
     }
@@ -36,6 +40,12 @@ export function createComputeQueue({ compute, snapshot, isGated, baseline, onRes
       try {
         result = await compute(plan);
       } catch (e) {
+        if (held !== null) {
+          // the follow-up failed: the screen gets the result it was waiting behind
+          const r = held;
+          held = null;
+          onResult(r, { superseded: false });
+        }
         onError(e);
         return;
       }
@@ -47,7 +57,9 @@ export function createComputeQueue({ compute, snapshot, isGated, baseline, onRes
           return;
         }
       }
-      onResult(result, { superseded: pending !== null });
+      const superseded = pending !== null;
+      held = superseded ? result : null;
+      onResult(result, { superseded });
     } finally {
       inFlight = false;
       if (pending !== null) {
