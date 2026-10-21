@@ -1,10 +1,10 @@
 import asyncio
 import socket
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 
 import pytest
 
-from modcruise.feed.nmea import Merger, parse_line
+from modcruise.feed.nmea import Merger, _hms, parse_line
 from modcruise.feed.udp import listen
 
 GGA = "$GPGGA,143207.00,3241.2000,N,01652.8000,W,1,09,0.9,12.3,M,45.0,M,,*"
@@ -98,3 +98,26 @@ async def test_udp_listen_yields_records():
     assert r.heading == 285.0 and r.lat == pytest.approx(32.6867, abs=1e-4)
     await gen.aclose()
     sock.close()
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("143207.00", time(14, 32, 7)),
+        ("143207.9999996", time(14, 32, 8)),  # microseconds round to a full second
+        ("235960.00", None),  # leap second: dropped, never raised
+        ("240000.00", None),
+        ("1432nan", None),
+        ("1432inf", None),
+        ("1432", None),
+        ("14x207.00", None),
+    ],
+)
+def test_hms_edge_cases(value, expected):
+    assert _hms(value) == expected
+
+
+def test_merger_drops_a_bad_time_and_keeps_the_next_sentence():
+    m = Merger(["GGA", "RMC"], now=lambda: datetime(2025, 10, 26, 14, 32, tzinfo=UTC))
+    assert m.feed("$GPGGA,235960.00,3241.2000,N,01652.8000,W,1,09,0.9,12.3,M,45.0,M,,") is None
+    assert m.feed(with_checksum(GGA)) is not None

@@ -68,10 +68,15 @@ def _hms(value: str) -> time | None:
     try:
         h, m = int(value[0:2]), int(value[2:4])
         s = float(value[4:])
-    except ValueError:
+        whole = int(s)  # raises on nan and inf
+        micro = round((s - whole) * 1e6)
+        if micro >= 1_000_000:  # the fraction rounded up to a full second
+            whole += 1
+            micro -= 1_000_000
+        # second 60 (leap second) and hour 24 are valid NMEA that time() cannot hold
+        return time(h, m, whole, micro)
+    except (ValueError, OverflowError):
         return None
-    whole = int(s)
-    return time(h, m, whole, int(round((s - whole) * 1e6)))
 
 
 def _float(value: str) -> float | None:
