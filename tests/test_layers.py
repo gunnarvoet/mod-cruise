@@ -338,3 +338,32 @@ def test_tile_render_after_a_replace_writes_nothing_into_the_old_stamp(
     png = r.tile("s", "2", 5, 14, 12)
     assert png.startswith(b"\x89PNG")
     assert not (old.dir / "tiles").exists()
+
+
+def test_old_stamp_is_pruned_only_after_the_new_entry_is_published(
+    tmp_path, sst_file, mb_file, monkeypatch
+):
+    import modcruise.layers as layers_mod
+
+    r, _ = _registry(tmp_path, lambda: 100.0, settle_s=0.0)
+    (tmp_path / "layers").mkdir()
+    dst = tmp_path / "layers" / "g.nc"
+    shutil.copyfile(sst_file, dst)
+    r.scan()
+    old = r.entry("g").stamp
+    assert r.tile("g", "2", 5, 14, 12) is not None
+    seen = []
+    real = layers_mod.shutil.rmtree
+
+    def record(path, **kw):
+        seen.append((path.name, r.entry("g").stamp))
+        return real(path, **kw)
+
+    monkeypatch.setattr(layers_mod.shutil, "rmtree", record)
+    shutil.copyfile(mb_file, dst)
+    os.utime(dst, ns=(1, 1))
+    assert r.scan() is True
+    new = r.entry("g").stamp
+    assert new != old
+    assert seen == [(old, new)]  # the old directory went after the entry already said `new`
+    assert not (tmp_path / "cache" / "g" / old).exists()

@@ -237,6 +237,7 @@ class LayerRegistry:
         # The scan works on a copy and assigns it at the end, so listing() and the
         # request threads iterate a dict that never changes size under them.
         entries = dict(self._entries)
+        loaded: list[tuple[str, str]] = []  # pruned once the new entries are published
         for name in list(entries):
             if name not in grids:
                 del entries[name]
@@ -260,9 +261,12 @@ class LayerRegistry:
                 preparing = GridEntry(name, "preparing", None, stamp, self.cache_dir, None)
                 self._entries = {**entries, name: preparing}
             entries[name] = self._load(name, stamp, path, sidecar, shared=name in dirs)
+            loaded.append((name, stamp))
             changed = True
         if changed:
             self._entries = entries
+        for name, stamp in loaded:
+            self._prune_stamps(name, stamp)
         return changed
 
     def _source(self, name: str, stamp: str, path: Path) -> Path:
@@ -297,15 +301,26 @@ class LayerRegistry:
             except Exception as e:  # noqa: BLE001 - one bad file never stops the scan
                 entry = GridEntry(name, "error", str(e), stamp, d, None)
         self.slices.drop((name,))
-        parent = self.cache_dir / name
-        if self.copy and parent.is_dir():
-            keep_file = f"{_file_stamp(stamp)}.nc"
-            for other in parent.iterdir():
-                if other.is_dir() and other.name != stamp:
-                    shutil.rmtree(other, ignore_errors=True)
-                elif other.is_file() and other.name != keep_file:
-                    other.unlink(missing_ok=True)
         return entry
+
+    def _prune_stamps(self, name: str, stamp: str) -> None:
+        """Remove the other stamp directories and copies under ``cache/<name>/``.
+
+        Called after the new entry is published: a tile request still rendering from
+        the old entry would otherwise pass the current-entry check in `tile` and write
+        its PNG into a directory this just removed.
+        """
+        if not NAME_RE.match(name):
+            return  # a stem like ".." never names a cache path (its entry is an error)
+        parent = self.cache_dir / name
+        if not (self.copy and parent.is_dir()):
+            return
+        keep_file = f"{_file_stamp(stamp)}.nc"
+        for other in parent.iterdir():
+            if other.is_dir() and other.name != stamp:
+                shutil.rmtree(other, ignore_errors=True)
+            elif other.is_file() and other.name != keep_file:
+                other.unlink(missing_ok=True)
 
     def _remove(self, name: str) -> None:
         self.slices.drop((name,))
