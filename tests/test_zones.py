@@ -117,7 +117,7 @@ def test_far_station_no_violation():
 
 def test_route_leg_through_a_hazard_line_across_the_antimeridian():
     # the leg stays just west of 180; only the hazard line crosses it. A leg that itself
-    # crossed 180 would pass today by accident (both ends land at x = 0 in the wrong frame).
+    # crossed 180 would have passed before the wrap fix by accident (both ends at x = 0).
     p0 = _port("p0").model_copy(update={"position": P(lat=0, lon=179.95)})
     hz = m.Hazard(id="h", name="cable", points=[P(lat=0.5, lon=179.9), P(lat=0.5, lon=-179.9)])
     plan = m.Plan(items=[p0, hz, _station("s1", 1, 179.97)])

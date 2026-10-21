@@ -127,3 +127,11 @@ def test_segment_segment_crossing_at_the_antimeridian_is_zero():
         (0.0, 179.9), (0.0, -179.9), (-0.1, -179.95), (0.1, -179.95)
     )
     assert d == 0.0
+
+
+def test_segment_distance_to_a_hazard_antipodal_to_the_leg():
+    # the hazard straddles the antipode of the leg midpoint: both ends must land on one side
+    d = geo.segment_segment_distance_nm((0.0, -1.0), (0.0, 1.0), (0.5, 179.0), (0.5, -179.0))
+    assert 10600 < d < 10800  # 178 degrees of longitude at the equator, not 30 nm
+    d2 = geo.segment_segment_distance_nm((0.0, 179.0), (0.0, -179.0), (0.5, -1.0), (0.5, 1.0))
+    assert 10600 < d2 < 10800

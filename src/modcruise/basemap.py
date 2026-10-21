@@ -174,7 +174,9 @@ def load_window(grid: _Grid, box: Sequence[float] | None = None, stride: int = 1
         return None
     z = _read_nodes(grid, i, j)
     lon = lon_norm[j]
-    if box is not None and _is_global(lon_norm, grid):
+    # a strided selection may already close the globe (stride not dividing the columns)
+    closed = lon.max() - lon.min() + 2.0 * grid.half_dlon * stride >= 360.0 - 1e-6
+    if box is not None and _is_global(lon_norm, grid) and not closed:
         # one wrapped node beyond each edge, so a box reaching 180 has no nodata strip there
         for idx, pad_lon in _wrap_pads(lon_norm, j, stride):
             z = np.hstack([z, _read_nodes(grid, i, np.array([idx]))])

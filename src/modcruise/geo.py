@@ -266,6 +266,9 @@ def segment_segment_distance_nm(a: Point, b: Point, c: Point, d: Point) -> float
     lat0 = (a[0] + b[0]) / 2
     lon0 = _mid_lon(a[1], b[1])
     aa, bb, cc, dd = _flat([a, b, c, d], lat0, lon0)
+    # place d next to c, so a segment straddling the antipode of the frame stays in one piece
+    k = math.cos(math.radians(lat0)) * NM_PER_DEG
+    dd = (cc[0] + _wrap_dlon(d[1] - c[1]) * k, dd[1])
     if _segments_cross(aa, bb, cc, dd):
         return 0.0
     return min(

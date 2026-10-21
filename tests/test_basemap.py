@@ -391,3 +391,13 @@ def test_all_nodata_tile_renders_as_nodata(tmp_path):
     tile = render_tile(b, 3, x, y, regional=False)
     assert np.isnan(tile).all()
     assert (encode_terrain_rgb(tile) == encode_terrain_rgb(np.array([[np.nan]]))[0, 0]).all()
+
+
+def test_full_globe_window_with_a_stride_not_dividing_the_columns(grid_file_global, tmp_path):
+    from modcruise.basemap import load_window
+
+    specs = [GridSpec(name="g", path=grid_file_global, global_=True)]
+    b = Bathymetry.from_specs(specs, root=tmp_path)
+    w = load_window(b._grids[0], [-180.0, 180.0, -90.0, 90.0], stride=5)  # 36 columns, 36 % 5 != 0
+    assert w.lon.max() - w.lon.min() <= 360.0  # no pads beyond a window that already closes
+    assert np.all(np.diff(w.lon) > 0)
