@@ -229,3 +229,18 @@ def test_projected_axes_without_units_are_rejected_by_the_latitude_range(tmp_pat
     ds.to_netcdf(p)
     with pytest.raises(GridError, match="latitude .* outside -90 to 90"):
         GridFile.open(p, "utm", GridSidecar())
+
+
+def test_cf_projected_axes_in_kilometers_are_rejected(tmp_path):
+    x = np.arange(300.0, 301.001, 0.5)
+    y = np.arange(4000.0, 4001.001, 0.5)
+    ax = {"X": "projection_x_coordinate", "Y": "projection_y_coordinate"}
+    attrs = {k: {"axis": k, "standard_name": v, "units": "km"} for k, v in ax.items()}
+    ds = xr.Dataset(
+        {"v": (("y", "x"), np.zeros((y.size, x.size)))},
+        coords={"x": ("x", x, attrs["X"]), "y": ("y", y, attrs["Y"])},
+    )
+    p = tmp_path / "utm_km.nc"
+    ds.to_netcdf(p)
+    with pytest.raises(GridError, match="in meters or kilometers"):
+        GridFile.open(p, "utm_km", GridSidecar())

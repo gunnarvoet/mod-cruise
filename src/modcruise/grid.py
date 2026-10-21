@@ -188,8 +188,9 @@ def max_zoom_for(dlat: float, lat_mid: float) -> int:
 
 
 def _is_meter_unit(units) -> bool:
+    """A length unit (m, metre, meters, km, kilometers): a projected axis, not degrees."""
     u = str(units).lower()
-    return u.startswith("m") and "degree" not in u
+    return u.startswith(("m", "km")) and "degree" not in u
 
 
 def _find_coord(ds: xr.Dataset, standard: str, axis: str, units: frozenset, names) -> str | None:
@@ -312,8 +313,8 @@ class GridFile:
             meters = _meter_coords(ds)
             if len(meters) >= 2:
                 raise GridError(
-                    f"{name}: coordinates {meters[0]} and {meters[1]} are in meters, not "
-                    "degrees; regrid to latitude and longitude"
+                    f"{name}: coordinates {meters[0]} and {meters[1]} are in meters or "
+                    "kilometers, not degrees; regrid to latitude and longitude"
                 )
             missing = "latitude" if lat is None else "longitude"
             raise GridError(f"{name}: no {missing} coordinate found")
