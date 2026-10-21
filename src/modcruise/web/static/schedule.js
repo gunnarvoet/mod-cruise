@@ -53,6 +53,7 @@ export function renderSchedule(container, state, result, handlers, live = null) 
   frag.append(head);
 
   const table = el("table", { class: "sched" });
+  if (dragId) table.classList.add("dragging"); // a re-render mid-drag keeps the drop target
   table.append(
     el("tr", {}, el("th", {}, "#"), el("th", {}, "item"), el("th", {}, "work"), el("th", {}, "steam"), el("th", {}, "dur"), el("th", {}, "arrive"), el("th", {}, "")),
   );
@@ -89,6 +90,7 @@ export function renderSchedule(container, state, result, handlers, live = null) 
       tr.classList.remove("over");
       if (!dragId || dragId === item.id) return;
       const from = dragId;
+      dragId = null;
       state.apply("reorder", (p) => {
         p.items = reorder(p.items, from, item.id);
       });
@@ -127,6 +129,7 @@ export function renderSchedule(container, state, result, handlers, live = null) 
     dropEnd.classList.remove("over");
     if (!dragId) return;
     const from = dragId;
+    dragId = null;
     state.apply("reorder", (p) => {
       p.items = reorder(p.items, from, null);
     });
