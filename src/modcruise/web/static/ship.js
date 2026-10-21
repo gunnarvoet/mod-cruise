@@ -4,6 +4,7 @@
 import { api } from "./api.js";
 import { createMap } from "./map.js";
 import { ageLine, attachLive, createLiveState, leavingFirstPort } from "./live.js";
+import { syncFeatureLayers } from "./layersync.js";
 import { formatLat, formatLon } from "./geo.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
 import { installColumns } from "./columns.js";
@@ -95,23 +96,19 @@ async function loadPlan() {
 async function loadLayers(listing) {
   listing ??= await api.layers();
   grids.apply(listing);
-  const names = new Set();
   for (const l of listing.layers ?? []) {
-    if (l.kind !== "features") continue;
-    names.add(l.name);
-    if (!(l.name in layerState.features)) layerState.features[l.name] = true;
-    // a layers event fires on every grid change; refetch a features layer only when
-    // its manifest stamp moved
-    if (l.stamp && featureStamps[l.name] === l.stamp) continue;
-    featureStamps[l.name] = l.stamp;
-    try {
-      const fc = await api.getLayer(l.name);
+    if (l.kind === "features" && !(l.name in layerState.features)) layerState.features[l.name] = true;
+  }
+  // a layers event fires on every grid change; a features layer is fetched again only
+  // when its manifest stamp moved, and the stamp is recorded after a successful fetch
+  const names = await syncFeatureLayers(listing.layers, featureStamps, {
+    fetchLayer: api.getLayer,
+    apply: (l, fc) => {
       handle.setFeatureLayer(l.name, fc, { title: l.title ?? l.name });
       handle.setLayerVisible(`feat-${l.name}`, layerState.features[l.name]);
-    } catch (e) {
-      window.__errors.push(`layer ${l.name}: ${e.message}`);
-    }
-  }
+    },
+    onError: (l, e) => window.__errors.push(`layer ${l.name}: ${e.message}`),
+  });
   for (const name of Object.keys(layerState.features)) {
     if (!names.has(name)) {
       handle.setFeatureLayer(name, null);
