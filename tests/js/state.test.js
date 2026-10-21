@@ -286,3 +286,32 @@ test("markSaved can keep the stored draft for a later offer", () => {
   s.markSaved(v3);
   assert.equal(s.draft(), null);
 });
+
+test("revertTo drops the redo stack, so a refused edit cannot come back by redo", () => {
+  const s = createState({ storage: stubStorage(), cruiseId: "c" });
+  s.load({ meta: { version: 1 }, items: [] });
+  s.apply("a", (p) => p.items.push({ id: "a" }));
+  s.apply("b", (p) => p.items.push({ id: "b" }));
+  s.undo();
+  assert.ok(s.canRedo);
+  s.revertTo(0);
+  assert.deepEqual(s.plan.items, []);
+  assert.equal(s.canRedo, false);
+});
+
+test("generation moves on load, save and draft restore, not on apply", () => {
+  const storage = stubStorage();
+  const s = createState({ storage, cruiseId: "c" });
+  const g0 = s.generation;
+  s.load({ meta: { version: 1 }, items: [] });
+  const g1 = s.generation;
+  assert.notEqual(g1, g0);
+  s.apply("a", (p) => p.items.push({ id: "a" }));
+  assert.equal(s.generation, g1);
+  s.markSaved({ meta: { version: 2 }, items: [{ id: "a" }] });
+  const g2 = s.generation;
+  assert.notEqual(g2, g1);
+  s.apply("b", (p) => p.items.push({ id: "b" }));
+  assert.ok(s.restoreDraft());
+  assert.notEqual(s.generation, g2);
+});

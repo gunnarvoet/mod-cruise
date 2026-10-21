@@ -191,3 +191,32 @@ def test_hand_edited_rows_with_wrong_types_are_skipped(tmp_path, caplog):
         assert u.created("ann") == datetime(2026, 10, 21, 10, tzinfo=UTC)
     hits = [r.message for r in caplog.records]
     assert len(hits) == 1 and "2 user row(s) skipped" in hits[0]
+
+
+def test_toml_datetime_created_logs_in_and_survives_a_user_add(tmp_path):
+    import re
+
+    u = Users(tmp_path / "users.toml")
+    u.add("alice", "pw")
+    f = tmp_path / "users.toml"
+    # a hand edit drops the quotes: a TOML datetime, which tomllib reads as datetime
+    f.write_text(re.sub(r'created = "([^"]+)"', r"created = \1", f.read_text()))
+    assert "created = 20" in f.read_text()
+    assert u.names() == ["alice"] and u.verify("alice", "pw")
+    assert u.created("alice") is not None and u.created("alice").tzinfo is not None
+    u.add("bob", "pw2")
+    assert u.names() == ["alice", "bob"] and u.verify("alice", "pw")
+
+
+def test_user_add_and_remove_keep_an_unusable_row_verbatim(tmp_path):
+    u = Users(tmp_path / "users.toml")
+    u.add("alice", "pw")
+    u.add("carol", "pw3")
+    f = tmp_path / "users.toml"
+    f.write_text(f.read_text() + '\n[[users]]\nname = "eve"\nhash = 5\n')
+    u.add("bob", "pw2")
+    assert u.names() == ["alice", "carol", "bob"]
+    assert 'name = "eve"' in f.read_text() and "hash = 5" in f.read_text()
+    u.remove("carol")
+    assert u.names() == ["alice", "bob"]
+    assert 'name = "eve"' in f.read_text()

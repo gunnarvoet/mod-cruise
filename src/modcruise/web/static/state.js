@@ -11,6 +11,7 @@ export function createState({ storage, cruiseId }) {
   let readOnly = false;
   let undoStack = [];
   let redoStack = [];
+  let generation = 0; // bumped when the plan is replaced wholesale: load, save, draft restore
   // JSON of the plan as last loaded or saved; null after a draft restore, whose
   // saved counterpart is unknown, so the draft counts as dirty until saved.
   let savedJson = null;
@@ -65,6 +66,11 @@ export function createState({ storage, cruiseId }) {
     get depth() {
       return undoStack.length;
     },
+    // Which plan lineage the undo stack belongs to: a compute started under one
+    // generation must not revert edits of the next.
+    get generation() {
+      return generation;
+    },
     selection: new Set(),
 
     load(newPlan) {
@@ -74,6 +80,7 @@ export function createState({ storage, cruiseId }) {
       redoStack = [];
       savedJson = JSON.stringify(plan);
       state.selection.clear();
+      generation += 1;
       emit("change", { label: "load" });
     },
 
@@ -91,12 +98,14 @@ export function createState({ storage, cruiseId }) {
       emit("change", { label });
     },
 
-    // Discard every apply above `depth` without touching the redo stack, for an
-    // edit the server refused because of a hard zone violation, and any edit made
-    // while that compute was in flight.
+    // Discard every apply above `depth`, for an edit the server refused because of
+    // a hard zone violation, and any edit made while that compute was in flight.
+    // The redo stack goes too: anything in it was applied after the refused edit
+    // and contains it, and redo never passes the gate.
     revertTo(depth) {
       if (undoStack.length <= depth) return;
       while (undoStack.length > depth) plan = undoStack.pop();
+      redoStack = [];
       syncDraft();
       emit("change", { label: "revert" });
     },
@@ -127,6 +136,7 @@ export function createState({ storage, cruiseId }) {
       savedJson = JSON.stringify(plan);
       readOnly = false; // a save or restore makes this plan the current one
       if (!keepDraft) state.clearDraft();
+      generation += 1;
       emit("change", { label: "saved" });
     },
 
@@ -141,6 +151,7 @@ export function createState({ storage, cruiseId }) {
       redoStack = [];
       savedJson = null;
       state.selection.clear();
+      generation += 1;
       emit("change", { label: "draft" });
       return true;
     },

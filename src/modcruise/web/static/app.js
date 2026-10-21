@@ -220,6 +220,7 @@ async function recompute(label) {
   }
   inFlight = true;
   const depth = state.depth; // the undo depth after the edit this request computes
+  const generation = state.generation; // a load or save meanwhile makes `depth` meaningless
   try {
     let result;
     try {
@@ -231,14 +232,14 @@ async function recompute(label) {
     // A hard zone violation introduced by this edit refuses the edit. Imports,
     // restores, loads, and undo never pass through this gate.
     const gated = !["load", "saved", "undo", "redo", "revert", "select", "import", "restore", "draft"].includes(label);
-    if (gated && ui.result) {
+    if (gated && ui.result && state.generation === generation) {
       const fresh = freshHardViolations(ui.result.violations, result.violations);
       if (fresh.length) {
         const names = fresh.map((v) => `${state.plan.items.find((i) => i.id === v.item_id)?.name ?? v.item_id} inside ${v.zone_name}`).join(", ");
-        const hadPending = pending !== null;
+        const more = state.depth > depth; // an edit was applied while this one computed
         // the change event this emits lands in `pending` and recomputes the reverted plan
         state.revertTo(depth - 1);
-        banner(`Edit refused: ${names} (hard standoff).${hadPending ? " The edit after it was undone too." : ""}`, 4000);
+        banner(`Edit refused: ${names} (hard standoff).${more ? " The edit after it was undone too." : ""}`, 4000);
         return;
       }
     }

@@ -46,8 +46,18 @@ def verify_password(password: str, hashed: str) -> bool:
     return hmac.compare_digest(candidate, key)
 
 
+def _created(value) -> datetime:
+    """A ``created`` value as read by tomllib: an ISO string, or a TOML datetime when the
+    quotes were dropped by hand. A naive datetime is UTC, as in `parse_iso`."""
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+    if isinstance(value, str):
+        return parse_iso(value)
+    raise ValueError(f"created is not a date: {value!r}")
+
+
 def _usable(row) -> bool:
-    """A user row the login path can read: string name and hash, a parseable created date.
+    """A user row the login path can read: string name and hash, a readable created date.
 
     A hand-edited file with a number for a hash or a free-text date is valid TOML, so it
     passed the parse and raised later in ``verify`` or ``created``, a 500 on login.
@@ -57,10 +67,8 @@ def _usable(row) -> bool:
     if not isinstance(row.get("name"), str) or not isinstance(row.get("hash"), str):
         return False
     if "created" in row:
-        if not isinstance(row["created"], str):
-            return False
         try:
-            parse_iso(row["created"])
+            _created(row["created"])
         except ValueError:
             return False
     return True
@@ -73,22 +81,28 @@ class Users:
         self.path = Path(path)
         self._bad: str | None = None  # the last unreadable-file message, logged once
 
-    def _load(self, strict: bool = False) -> list[dict]:
-        """The user rows. Unreadable file: raise when ``strict``, else no users (nobody logs in).
-
-        ``add`` and ``remove`` load strictly so a corrupt file is never rewritten
-        from an empty table. Rows without ``name`` and ``hash`` are skipped.
-        """
+    def _rows(self, strict: bool = False) -> list:
+        """Every row of the file as written. Unreadable file: raise when ``strict``, else
+        no rows (nobody logs in)."""
         if not self.path.exists():
             return []
         try:
             with open(self.path, "rb") as f:
-                rows = list(tomllib.load(f).get("users", []))
+                return list(tomllib.load(f).get("users", []))
         except (tomllib.TOMLDecodeError, OSError) as e:
             if strict:
                 raise
             self._warn_once(f"users file unusable, nobody can log in: {self.path}: {e}")
             return []
+
+    def _load(self, strict: bool = False) -> list[dict]:
+        """The usable user rows. Unreadable file: raise when ``strict``, else no users.
+
+        ``add`` and ``remove`` read strictly so a corrupt file is never rewritten
+        from an empty table, and they write every row back, so a row this filter
+        skips is never erased by a CLI command.
+        """
+        rows = self._rows(strict)
         kept = [u for u in rows if _usable(u)]
         if len(kept) != len(rows):
             n = len(rows) - len(kept)
@@ -107,18 +121,18 @@ class Users:
         return [u["name"] for u in self._load()]
 
     def add(self, name: str, password: str) -> None:
-        users = self._load(strict=True)
-        if any(u["name"] == name for u in users):
+        rows = self._rows(strict=True)
+        if any(isinstance(u, dict) and u.get("name") == name for u in rows):
             raise ValueError(f"user {name!r} exists")
-        users.append(
+        rows.append(
             {"name": name, "hash": hash_password(password), "created": iso_z(datetime.now(UTC))}
         )
-        self._save(users)
+        self._save(rows)
 
     def remove(self, name: str) -> None:
-        users = self._load(strict=True)
-        kept = [u for u in users if u["name"] != name]
-        if len(kept) == len(users):
+        rows = self._rows(strict=True)
+        kept = [u for u in rows if not (isinstance(u, dict) and u.get("name") == name)]
+        if len(kept) == len(rows):
             raise ValueError(f"no user {name!r}")
         self._save(kept)
 
@@ -132,7 +146,7 @@ class Users:
         """When the account was added, or None when the name is unknown or undated."""
         for u in self._load():
             if u["name"] == name:
-                return parse_iso(u["created"]) if "created" in u else None
+                return _created(u["created"]) if "created" in u else None
         return None
 
 

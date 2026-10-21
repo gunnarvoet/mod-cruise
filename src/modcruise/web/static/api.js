@@ -1,6 +1,9 @@
 // One function per server route. Every call returns parsed JSON or throws an
 // Error carrying the status and the server's detail text.
 
+// Well above the slowest real compute (a long plan with zones takes well under a second).
+const COMPUTE_TIMEOUT_MS = 60_000;
+
 class ApiError extends Error {
   constructor(status, detail, body) {
     super(`${status}: ${detail}`);
@@ -10,12 +13,14 @@ class ApiError extends Error {
   }
 }
 
-async function call(method, url, body) {
+async function call(method, url, body, { timeoutMs } = {}) {
   const init = { method, headers: {} };
   if (body !== undefined) {
     init.headers["content-type"] = "application/json";
     init.body = JSON.stringify(body);
   }
+  // a request that never settles would otherwise hold the editor's compute pipeline
+  if (timeoutMs) init.signal = AbortSignal.timeout(timeoutMs);
   const r = await fetch(url, init);
   const text = await r.text();
   let data = null;
@@ -42,7 +47,7 @@ export const api = {
   ApiError,
   getCruise: () => call("GET", "/api/cruise"),
   getPlan: (version) => call("GET", version == null ? "/api/plan" : `/api/plan/${version}`),
-  compute: (plan, drop) => call("POST", `/api/compute${drop ? q({ drop }) : ""}`, plan),
+  compute: (plan, drop) => call("POST", `/api/compute${drop ? q({ drop }) : ""}`, plan, { timeoutMs: COMPUTE_TIMEOUT_MS }),
   savePlan: (plan, message, force = false) =>
     call("POST", "/api/plan/save", { plan, message, force }),
   restore: (version, message) => call("POST", "/api/plan/restore", { version, message }),
