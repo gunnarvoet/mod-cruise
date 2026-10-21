@@ -3,7 +3,7 @@
 // more modes through `editor.registerMode`.
 
 import { bearingDeg, formatLat, formatLon, fromLocal, toLocal } from "./geo.js";
-import { itemPositions, newItem, nextName, removeItems, KIND_PREFIX } from "./items.js";
+import { itemPositions, lineCollection, newItem, nextName, removeItems, KIND_PREFIX } from "./items.js";
 
 const EMPTY = { type: "FeatureCollection", features: [] };
 const SNAP_RADIUS_NM = 2;
@@ -129,7 +129,7 @@ export function setupEditing(editor) {
     },
     onMouseMove: ({ lat, lng }) => {
       if (!towStart) return;
-      handle.setPreview(lineFeature([towStart, [lat, lng]]));
+      handle.setPreview(lineCollection([towStart, [lat, lng]]));
     },
   });
 
@@ -142,7 +142,7 @@ export function setupEditing(editor) {
     onExit: () => (hazardPts = []),
     onClick: ({ lat, lng }) => {
       hazardPts.push([lat, lng]);
-      handle.setPreview(lineFeature(hazardPts));
+      handle.setPreview(lineCollection(hazardPts));
     },
     onDblClick: () => {
       if (!hazardPts.length) return;
@@ -157,16 +157,9 @@ export function setupEditing(editor) {
       editor.setMode("select");
     },
     onMouseMove: ({ lat, lng }) => {
-      if (hazardPts.length) handle.setPreview(lineFeature([...hazardPts, [lat, lng]]));
+      if (hazardPts.length) handle.setPreview(lineCollection([...hazardPts, [lat, lng]]));
     },
   });
-
-  function lineFeature(latlons, props = {}) {
-    const coords = latlons.map(([a, b]) => [b, a]);
-    const features = [{ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: coords } }];
-    for (const c of coords) features.push({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: c } });
-    return { type: "FeatureCollection", features };
-  }
 
   map.on("click", (ev) => {
     if (mode === "select") return;

@@ -3,16 +3,14 @@
 // tests cover it; ship.js turns it into the map popup.
 
 import { formatLat, formatLon } from "./geo.js";
-import { fmtHours, kindSummary } from "./items.js";
-
-const hhmm = (iso) => (iso ? iso.slice(11, 16) : "");
+import { fmtClock, fmtHours, kindSummary } from "./items.js";
 
 // "03-02 11:00 UTC · 10:00 local"; the local part only with an offset.
 function when(iso, utcOffsetH) {
   if (!iso) return "";
-  const utc = `${iso.slice(5, 10)} ${hhmm(iso)} UTC`;
+  const utc = `${iso.slice(5, 10)} ${fmtClock(iso)} UTC`;
   if (!utcOffsetH) return utc;
-  return `${utc} · ${hhmm(new Date(Date.parse(iso) + utcOffsetH * 3600000).toISOString())} local`;
+  return `${utc} · ${fmtClock(new Date(Date.parse(iso) + utcOffsetH * 3600000).toISOString())} local`;
 }
 
 function minutes(h) {

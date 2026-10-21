@@ -47,6 +47,26 @@ export function fmtTime(iso) {
   return iso ? `${iso.slice(5, 10)} ${iso.slice(11, 16)}` : "";
 }
 
+// "08:18" from an ISO UTC string.
+export function fmtClock(iso) {
+  return iso ? iso.slice(11, 16) : "";
+}
+
+// A FeatureCollection of a line through [[lat, lon], ...] (only with more than one point,
+// a one-point LineString is invalid GeoJSON) and one Point per vertex. Every feature
+// carries `props`; the last point also carries `{ label: lastLabel }` when given.
+export function lineCollection(latlons, { props = {}, lastLabel = null } = {}) {
+  const coords = latlons.map(([a, b]) => [b, a]);
+  const features = [];
+  if (coords.length > 1) features.push({ type: "Feature", properties: { ...props }, geometry: { type: "LineString", coordinates: coords } });
+  coords.forEach((c, k) => {
+    const last = k === coords.length - 1 && lastLabel != null;
+    const properties = last ? { ...props, label: lastLabel } : { ...props };
+    features.push({ type: "Feature", properties, geometry: { type: "Point", coordinates: c } });
+  });
+  return { type: "FeatureCollection", features };
+}
+
 // Moon tooltip from the server's phase on astral's 0 to 28 scale (0 new, 7 first
 // quarter, 14 full, 21 last): the last and next principal phase, and whether the
 // forcing is nearer springs or neaps. The tide itself lags by a day or two.

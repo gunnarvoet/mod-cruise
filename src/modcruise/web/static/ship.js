@@ -8,6 +8,7 @@ import { formatLat, formatLon } from "./geo.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
 import { installColumns } from "./columns.js";
 import { infoAnchor, itemInfo } from "./iteminfo.js";
+import { fmtClock } from "./items.js";
 
 window.__errors = [];
 window.__renders = 0;
@@ -123,7 +124,6 @@ async function loadLayers(listing) {
 
 // ----- rendering --------------------------------------------------------
 
-const hhmm = (iso) => (iso ? iso.slice(11, 16) : "");
 const hhmmss = (iso) => (iso ? iso.slice(11, 19) : "");
 
 // " · 06:32 local" from an ISO UTC string and the cruise's ship-time offset;
@@ -131,7 +131,7 @@ const hhmmss = (iso) => (iso ? iso.slice(11, 19) : "");
 const UTC_OFFSET_H = cruise.config.utc_offset_hours ?? 0;
 function local(iso) {
   if (!iso || !UTC_OFFSET_H) return "";
-  return ` · ${hhmm(new Date(Date.parse(iso) + UTC_OFFSET_H * 3600000).toISOString())} local`;
+  return ` · ${fmtClock(new Date(Date.parse(iso) + UTC_OFFSET_H * 3600000).toISOString())} local`;
 }
 
 function dayLabel(iso, nowIso) {
@@ -242,27 +242,27 @@ function render() {
       // the first port: count down to its departure
       $("next").textContent = `Next: leave ${target.name}`;
       cd.textContent = countdownText(Date.parse(row.depart) - live.now().getTime());
-      $("eta").textContent = `departure ${hhmm(row.depart)} UTC${local(row.depart)}`;
+      $("eta").textContent = `departure ${fmtClock(row.depart)} UTC${local(row.depart)}`;
     } else if (proj.state === "transit") {
       if (proj.eta && rec && !live.stale()) {
         cd.textContent = countdownText(Date.parse(proj.eta) - live.now().getTime());
         const dist = proj.distance_nm == null ? "" : ` · ${proj.distance_nm.toFixed(1)} nm to go`;
-        $("eta").textContent = `ETA ${hhmm(proj.eta)} UTC${local(proj.eta)}${dist}`;
+        $("eta").textContent = `ETA ${fmtClock(proj.eta)} UTC${local(proj.eta)}${dist}`;
       } else if (proj.eta && live.stale()) {
         cd.textContent = countdownText(Date.parse(proj.eta) - live.now().getTime());
-        $("eta").textContent = `ETA ${hhmm(proj.eta)} UTC${local(proj.eta)} from the last fix`;
+        $("eta").textContent = `ETA ${fmtClock(proj.eta)} UTC${local(proj.eta)} from the last fix`;
       } else {
-        cd.textContent = row ? `planned ${hhmm(row.arrive)}` : "–";
+        cd.textContent = row ? `planned ${fmtClock(row.arrive)}` : "–";
         $("eta").textContent = "no position: planned times";
       }
     } else if (proj.state === "on_station") {
       cd.className = "big inferred";
-      cd.textContent = `on station since ${hhmm(proj.inferred_arrived)} (inferred)`;
-      $("eta").textContent = row ? `departure ${hhmm(row.depart)} UTC${local(row.depart)}` : "";
+      cd.textContent = `on station since ${fmtClock(proj.inferred_arrived)} (inferred)`;
+      $("eta").textContent = row ? `departure ${fmtClock(row.depart)} UTC${local(row.depart)}` : "";
     } else if (proj.state === "arrived") {
       cd.className = "big inferred";
-      cd.textContent = `arrived ${hhmm(row?.arrive)}`;
-      $("eta").textContent = row ? `departure ${hhmm(row.depart)} UTC${local(row.depart)}` : "";
+      cd.textContent = `arrived ${fmtClock(row?.arrive)}`;
+      $("eta").textContent = row ? `departure ${fmtClock(row.depart)} UTC${local(row.depart)}` : "";
     }
   }
 
@@ -283,14 +283,14 @@ function render() {
     work.textContent = workSummary(item);
     const time = document.createElement("td");
     time.className = "time";
-    time.textContent = `${dayLabel(r.arrive, nowIso)}${hhmm(r.arrive)}`;
+    time.textContent = `${dayLabel(r.arrive, nowIso)}${fmtClock(r.arrive)}`;
     const extra = document.createElement("td");
     if (done && r.inferred_departed) {
       extra.className = "inf";
-      extra.textContent = `left ${hhmm(r.depart)} (inferred)`;
+      extra.textContent = `left ${fmtClock(r.depart)} (inferred)`;
     } else if (done) {
       extra.className = "inf";
-      extra.textContent = `left ${hhmm(r.depart)}`;
+      extra.textContent = `left ${fmtClock(r.depart)}`;
     } else if (r.delta_hours > 0.05) {
       extra.className = "late";
       extra.textContent = `+${countdownText(r.delta_hours * 3600000)}`;
@@ -302,7 +302,7 @@ function render() {
   if (proj?.end) {
     const m = proj.margin_hours;
     const margin = m == null ? "" : ` · margin ${m >= 0 ? "+" : "−"}${countdownText(Math.abs(m) * 3600000)}`;
-    endEl.textContent = `end ${dayLabel(proj.end, nowIso)}${hhmm(proj.end)} UTC${local(proj.end)}${margin}`;
+    endEl.textContent = `end ${dayLabel(proj.end, nowIso)}${fmtClock(proj.end)} UTC${local(proj.end)}${margin}`;
     endEl.className = m != null && m < 0 ? "late" : "dim";
   } else {
     endEl.textContent = "";

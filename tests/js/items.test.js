@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { removeItems, reorder } from "../../src/modcruise/web/static/items.js";
+import { fmtClock, lineCollection, removeItems, reorder } from "../../src/modcruise/web/static/items.js";
 
 const items = () => [{ id: "a" }, { id: "b" }, { id: "c" }];
 
@@ -24,4 +24,18 @@ test("reorder inserts before the target or at the end", () => {
   assert.equal(reorder(same, "a", "a"), same);
   assert.equal(reorder(same, "zz", "a"), same);
   assert.equal(reorder(same, "a", "zz"), same);
+});
+
+test("fmtClock takes the HH:MM of an ISO time", () => {
+  assert.equal(fmtClock("2027-03-02T08:18:00Z"), "08:18");
+  assert.equal(fmtClock(null), "");
+});
+
+test("lineCollection builds the line and its vertices with props and an end label", () => {
+  const fc = lineCollection([[1, 2], [3, 4]], { props: { kind: "measure" }, lastLabel: "12.0 nm" });
+  assert.equal(fc.features.length, 3);
+  assert.deepEqual(fc.features[0].geometry, { type: "LineString", coordinates: [[2, 1], [4, 3]] });
+  assert.deepEqual(fc.features[1].properties, { kind: "measure" });
+  assert.deepEqual(fc.features[2].properties, { kind: "measure", label: "12.0 nm" });
+  assert.equal(lineCollection([[1, 2]]).features.length, 1); // a single point has no line
 });

@@ -2,29 +2,11 @@
 // depth profile strip, and the map snapshot. Loaded by app.js after editing.js.
 
 import { bearingDeg, distanceNm, intermediate, parseCoord, formatLat, formatLon } from "./geo.js";
-import { KIND_PREFIX, itemPositions, newItem, nextName } from "./items.js";
+import { KIND_PREFIX, itemPositions, lineCollection, newItem, nextName } from "./items.js";
+import { el } from "./dom.js";
 import { renderProfile } from "./profile.js";
 
 const EMPTY = { type: "FeatureCollection", features: [] };
-
-const el = (tag, attrs = {}, ...children) => {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k === "class") node.className = v;
-    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
-    else if (v !== null && v !== undefined) node.setAttribute(k, v);
-  }
-  for (const c of children) if (c !== null && c !== undefined) node.append(c);
-  return node;
-};
-
-function lineFC(latlons, label) {
-  const coords = latlons.map(([a, b]) => [b, a]);
-  const features = [];
-  if (coords.length > 1) features.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } });
-  coords.forEach((c, k) => features.push({ type: "Feature", properties: k === coords.length - 1 && label ? { label } : {}, geometry: { type: "Point", coordinates: c } }));
-  return { type: "FeatureCollection", features };
-}
 
 export function setupTools(editor) {
   const { state, handle, api, cruise } = editor;
@@ -41,12 +23,12 @@ export function setupTools(editor) {
     onClick: ({ lat, lng }) => {
       if (!measureA) {
         measureA = [lat, lng];
-        handle.setPreview(lineFC([measureA]));
+        handle.setPreview(lineCollection([measureA]));
         return;
       }
       const d = distanceNm(measureA[0], measureA[1], lat, lng);
       const b = bearingDeg(measureA[0], measureA[1], lat, lng);
-      handle.setPreview(lineFC([measureA, [lat, lng]], `${d.toFixed(2)} nm, ${b.toFixed(0)}°`));
+      handle.setPreview(lineCollection([measureA, [lat, lng]], { lastLabel: `${d.toFixed(2)} nm, ${b.toFixed(0)}°` }));
       editor.lastMeasure = { distance_nm: d, bearing_deg: b };
       measureA = null;
     },
@@ -54,7 +36,7 @@ export function setupTools(editor) {
       if (!measureA) return;
       const d = distanceNm(measureA[0], measureA[1], lat, lng);
       const b = bearingDeg(measureA[0], measureA[1], lat, lng);
-      handle.setPreview(lineFC([measureA, [lat, lng]], `${d.toFixed(2)} nm, ${b.toFixed(0)}°`));
+      handle.setPreview(lineCollection([measureA, [lat, lng]], { lastLabel: `${d.toFixed(2)} nm, ${b.toFixed(0)}°` }));
     },
   });
 
@@ -118,7 +100,7 @@ export function setupTools(editor) {
       try {
         const { a, b, n, template } = read();
         const items = transectStations(a, b, n, prefix.value, template);
-        const fc = lineFC([a, b]);
+        const fc = lineCollection([a, b]);
         for (const it of items) fc.features.push({ type: "Feature", properties: { label: it.name }, geometry: { type: "Point", coordinates: [it.position.lon, it.position.lat] } });
         handle.setPreview(fc);
         info.textContent = `${n} stations, ${(distanceNm(a[0], a[1], b[0], b[1]) / Math.max(1, n - 1)).toFixed(2)} nm apart`;
@@ -225,7 +207,7 @@ export function setupTools(editor) {
     onExit: () => (scratchPts = []),
     onClick: ({ lat, lng }) => {
       scratchPts.push([lat, lng]);
-      handle.setPreview(lineFC(scratchPts));
+      handle.setPreview(lineCollection(scratchPts));
     },
     onDblClick: (lngLat, ev) => {
       const pts = scratchPts.filter((p, k) => k === 0 || p[0] !== scratchPts[k - 1][0] || p[1] !== scratchPts[k - 1][1]);
@@ -236,7 +218,7 @@ export function setupTools(editor) {
       else if (pts.length > 1) addScratch({ type: "LineString", coordinates: pts.map(([a, b]) => [b, a]) });
     },
     onMouseMove: ({ lat, lng }) => {
-      if (scratchPts.length) handle.setPreview(lineFC([...scratchPts, [lat, lng]]));
+      if (scratchPts.length) handle.setPreview(lineCollection([...scratchPts, [lat, lng]]));
     },
   });
   // scratch controls in the layer panel

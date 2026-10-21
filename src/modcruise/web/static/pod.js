@@ -3,6 +3,8 @@
 // show as a line under their row when toggled on. The LaTeX button downloads
 // the same table as a .tex file for further editing.
 
+import { fmtClock } from "./items.js";
+
 const params = new URLSearchParams(window.location.search);
 let day = params.get("day") || new Date().toISOString().slice(0, 10);
 let coords = params.get("coords") || "dm";
@@ -11,10 +13,6 @@ let itemNotes = params.get("notes") === "1";
 const dayInput = document.getElementById("day");
 const tbody = document.querySelector("#table tbody");
 const notes = document.getElementById("notes");
-
-function hhmm(iso) {
-  return iso ? iso.slice(11, 16) : "";
-}
 
 function cell(text, cls) {
   const td = document.createElement("td");
@@ -45,14 +43,14 @@ async function load() {
   const offText = off === 0 ? "local = UTC" : `local = UTC${off > 0 ? "+" : "−"}${Math.abs(off)}`;
   document.getElementById("meta").textContent =
     `${h.ship} · cruise ${h.cruise_id} · plan v${h.version ?? "?"}` +
-    (h.saved_at ? ` (${hhmm(h.saved_at)} UTC)` : "") +
+    (h.saved_at ? ` (${fmtClock(h.saved_at)} UTC)` : "") +
     ` · times UTC · ${offText}`;
   tbody.replaceChildren(
     ...data.rows.flatMap((row) => {
       const tr = document.createElement("tr");
       if (row.transit) tr.className = "transit";
       tr.append(
-        cell(hhmm(row.time)),
+        cell(fmtClock(row.time)),
         cell(row.label),
         cell(row.work),
         cell(row.lat),

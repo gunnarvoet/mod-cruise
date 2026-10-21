@@ -1,20 +1,11 @@
 // The import dialog: paste or pick a file, parse it on the server, look at
 // the counts, and add the items after the selected one in one undo step.
 
+import { el } from "./dom.js";
+
 const FORMATS = ["text", "csv", "kml", "geojson"];
 const AS = ["station", "hazard"];
 const EXT_FORMAT = { csv: "csv", txt: "text", kml: "kml", geojson: "geojson", json: "geojson" };
-
-const el = (tag, attrs = {}, ...children) => {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k === "class") node.className = v;
-    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
-    else if (v !== null && v !== undefined) node.setAttribute(k, v);
-  }
-  for (const c of children) if (c !== null && c !== undefined) node.append(c);
-  return node;
-};
 
 let dialog = null;
 

@@ -3,6 +3,7 @@
 // ship position shaded, and the moon glyph.
 
 import { moonTitle } from "./items.js";
+import { el } from "./dom.js";
 
 const KIND_COLOR = {
   port: "#8a8a8a",
@@ -15,18 +16,6 @@ const KIND_COLOR = {
 };
 
 const DAY_MS = 86_400_000;
-
-const el = (tag, attrs = {}, ...children) => {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k === "class") node.className = v;
-    else if (k === "style") node.style.cssText = v;
-    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
-    else if (v !== null && v !== undefined) node.setAttribute(k, v);
-  }
-  for (const c of children) if (c !== null && c !== undefined) node.append(c);
-  return node;
-};
 
 const h = (v) => `${(v ?? 0).toFixed(1)} h`;
 
