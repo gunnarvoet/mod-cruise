@@ -5,6 +5,7 @@ import { bearingDeg, distanceNm, formatLat, formatLon, parseCoord } from "./geo.
 import { diffPlans } from "./diff.js";
 import { fmtTime, itemPositions, newItem, removeItems } from "./items.js";
 import { el } from "./dom.js";
+import { visibleVersions } from "./versions.js";
 
 const row = (label, ...controls) => el("tr", {}, el("td", { class: "lbl" }, label), el("td", {}, ...controls));
 
@@ -323,15 +324,26 @@ const VERSIONS_SHOWN = 5;
 
 // handlers: {open(version), compare(version | null), restore(version), toggleAll()}
 // Shows the newest VERSIONS_SHOWN versions plus the current, viewed and
-// compared ones, unless ui.versionsAll is set.
+// compared ones, with a gap marker where versions are skipped, unless
+// ui.versionsAll is set. The list keeps its scroll position across a rebuild.
 export function renderVersions(container, cruise, ui, handlers) {
   const frag = document.createDocumentFragment();
   frag.append(el("h4", {}, "Versions"));
   const list = el("div", { class: "versions" });
-  const all = [...(cruise?.versions ?? [])].reverse();
-  const keep = new Set([cruise?.current_version, ui.viewing, ui.compare]);
-  const shown = ui.versionsAll ? all : all.filter((v, i) => i < VERSIONS_SHOWN || keep.has(v.version));
-  for (const v of shown) {
+  const scrollTop = container.querySelector(".versions")?.scrollTop ?? 0;
+  const all = cruise?.versions ?? [];
+  const { rows, hidden } = visibleVersions(all, {
+    current: cruise?.current_version,
+    viewing: ui.viewing,
+    compare: ui.compare,
+    all: ui.versionsAll,
+    shown: VERSIONS_SHOWN,
+  });
+  for (const v of rows) {
+    if (v.gap) {
+      list.append(el("div", { class: "version gap hint" }, `${v.gap} hidden`));
+      continue;
+    }
     const line = el("div", { class: `version${v.version === cruise.current_version ? " current" : ""}${v.version === ui.viewing ? " viewing" : ""}` });
     line.append(
       el("span", { class: "vnum" }, `v${v.version}`),
@@ -347,11 +359,12 @@ export function renderVersions(container, cruise, ui, handlers) {
     list.append(line);
   }
   frag.append(list);
-  if (all.length > VERSIONS_SHOWN) {
+  if (hidden > 0 || (ui.versionsAll && all.length > VERSIONS_SHOWN)) {
     const label = ui.versionsAll ? "show fewer" : `show all ${all.length}`;
     frag.append(el("button", { class: "mini", onclick: () => handlers.toggleAll() }, label));
   }
   container.replaceChildren(frag);
+  list.scrollTop = scrollTop;
 }
 
 export function renderDiff(container, current, other, otherVersion) {

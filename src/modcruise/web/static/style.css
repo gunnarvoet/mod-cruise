@@ -410,6 +410,11 @@ table.fields td.group {
   border-bottom: 1px solid var(--line);
 }
 
+.versions .version.gap {
+  text-align: center;
+  font-style: italic;
+}
+
 .versions .version.current .vnum {
   color: var(--ok);
 }
