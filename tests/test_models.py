@@ -200,3 +200,18 @@ def test_custom_daylight_window_warns():
     with pytest.warns(UserWarning, match="7 to 18 h local is no longer used"):
         d = m.DaylightParams.model_validate({"start_hour": 7, "end_hour": 18})
     assert d.min_sun_elevation_deg == -6.0
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_speeds_and_rates_must_be_positive(value):
+    with pytest.raises(ValidationError):
+        m.Params(transit_speed_kn=value)
+    with pytest.raises(ValidationError):
+        m.TowParams(speed_kn=value)
+    for field in ("descent_m_per_min", "ascent_m_per_min", "slow_m_per_min"):
+        with pytest.raises(ValidationError):
+            m.CTDParams(**{field: value})
+    tow = dict(id="t1", name="T1", start=m.Position(lat=0, lon=0), end=m.Position(lat=0, lon=1))
+    with pytest.raises(ValidationError):
+        m.Tow(**tow, tow_speed_kn=value)
+    assert m.Tow(**tow).tow_speed_kn is None

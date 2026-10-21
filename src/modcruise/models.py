@@ -160,7 +160,7 @@ class Tow(_ItemBase):
     kind: Literal["tow"] = "tow"
     start: Position
     end: Position
-    tow_speed_kn: float | None = None
+    tow_speed_kn: float | None = Field(default=None, gt=0)
 
 
 class WeatherBlock(_ItemBase):
@@ -186,10 +186,10 @@ Item = Annotated[
 
 
 class CTDParams(BaseModel):
-    descent_m_per_min: float = 60.0
-    ascent_m_per_min: float = 60.0
+    descent_m_per_min: float = Field(default=60.0, gt=0)
+    ascent_m_per_min: float = Field(default=60.0, gt=0)
     slow_zone_m: float = 200.0
-    slow_m_per_min: float = 20.0
+    slow_m_per_min: float = Field(default=20.0, gt=0)
     slow_on_ascent: bool = False
     bottle_stop_min: float = 1.0
     bottles: int = 12
@@ -210,7 +210,7 @@ class MicroParams(BaseModel):
 
 
 class TowParams(BaseModel):
-    speed_kn: float = 4.0
+    speed_kn: float = Field(default=4.0, gt=0)
     deploy_hours: float = 1.0
     recover_hours: float = 1.0
 
@@ -254,7 +254,7 @@ class PodParams(BaseModel):
 class Params(BaseModel):
     """Cruise parameter set for the time model."""
 
-    transit_speed_kn: float = 10.0
+    transit_speed_kn: float = Field(default=10.0, gt=0)
     settle_min: float = 15.0
     ctd: CTDParams = Field(default_factory=CTDParams)
     mooring: MooringParams = Field(default_factory=MooringParams)
