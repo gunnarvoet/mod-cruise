@@ -31,6 +31,7 @@ from modcruise.basemap import colormap_stops
 from modcruise.bathymetry import Bathymetry
 from modcruise.cruise import Cruise, StaleVersionError, _write_toml
 from modcruise.feed import make_feed
+from modcruise.grid import NAME_RE
 from modcruise.layers import LayerRegistry, entry_payload
 from modcruise.models import Plan
 from modcruise.pod import heading, plan_of_day, to_latex
@@ -432,6 +433,9 @@ def create_app(cruise_dir: Path) -> FastAPI:
         entry = registry.entry(name)
         if entry is not None:
             return entry_payload(entry)
+        if not NAME_RE.match(name):
+            # the layer name rule of the registry applies to the features path too
+            raise HTTPException(404, f"no layer {name}")
         f = layers_dir / name / "features.geojson"
         if not f.is_file():
             raise HTTPException(404, f"no layer {name}")

@@ -80,3 +80,16 @@ async def test_registry_events_reach_subscribers(fake_live, cruise_dir, sst_file
     assert await r.poll_once() is True
     ev = q.get_nowait()
     assert ev["event"] == "layers" and ev["data"]["layers"][0]["name"] == "s"
+
+
+def test_features_route_refuses_a_name_outside_the_layer_name_rule(cruise_dir):
+    fc = '{"type": "FeatureCollection", "features": []}'
+    hidden = cruise_dir / "layers" / ".hidden"
+    hidden.mkdir(parents=True)
+    (hidden / "features.geojson").write_text(fc)
+    ok = cruise_dir / "layers" / "cable"
+    ok.mkdir()
+    (ok / "features.geojson").write_text(fc)
+    client = TestClient(create_app(cruise_dir))
+    assert client.get("/api/layers/cable").status_code == 200
+    assert client.get("/api/layers/.hidden").status_code == 404

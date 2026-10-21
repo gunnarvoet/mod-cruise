@@ -179,6 +179,7 @@ def test_mid_cruise_port_departure_honored():
     mid = m.Port(id="pm", name="Mid", position=m.Position(lat=1, lon=0), depart=later)
     s = compute_schedule(_plan(_port("p0", T0), mid, _port("p1")))
     assert s.rows[1].depart == later
+    assert s.rows[1].warnings == []  # the sibling test below pins the warning
 
 
 def test_mid_cruise_port_departure_before_arrival_warns():
