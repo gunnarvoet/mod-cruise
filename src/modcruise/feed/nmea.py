@@ -50,8 +50,14 @@ def parse_line(line: str) -> tuple[str, list[str]] | None:
 
 
 def _coord(value: str, hemi: str, width: int) -> float | None:
-    """``ddmm.mmmm`` (width 2) or ``dddmm.mmmm`` (width 3) with a hemisphere letter."""
-    if not value or not hemi:
+    """``ddmm.mmmm`` (width 2) or ``dddmm.mmmm`` (width 3) with a hemisphere letter.
+
+    None unless the degrees are zero padded to ``width`` digits and the letter is
+    one of N S E W: an unpadded field would be read with the digits shifted.
+    """
+    if not value or hemi not in ("N", "S", "E", "W"):
+        return None
+    if len(value.split(".")[0]) != width + 2:
         return None
     try:
         deg = float(value[:width])

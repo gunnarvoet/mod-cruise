@@ -106,6 +106,7 @@ async def test_udp_listen_yields_records():
         ("143207.00", time(14, 32, 7)),
         ("143207.9999996", time(14, 32, 8)),  # microseconds round to a full second
         ("235960.00", None),  # leap second: dropped, never raised
+        ("235959.9999999", None),  # the microsecond carry reaches second 60: dropped too
         ("240000.00", None),
         ("1432nan", None),
         ("1432inf", None),
@@ -121,3 +122,20 @@ def test_merger_drops_a_bad_time_and_keeps_the_next_sentence():
     m = Merger(["GGA", "RMC"], now=lambda: datetime(2025, 10, 26, 14, 32, tzinfo=UTC))
     assert m.feed("$GPGGA,235960.00,3241.2000,N,01652.8000,W,1,09,0.9,12.3,M,45.0,M,,") is None
     assert m.feed(with_checksum(GGA)) is not None
+
+
+@pytest.mark.parametrize(
+    "value, hemi, width, expected",
+    [
+        ("3241.2000", "N", 2, 32.6867),
+        ("01652.8000", "W", 3, -16.88),
+        ("941.2000", "N", 2, None),  # not zero padded
+        ("1652.8000", "W", 3, None),
+        ("3241.2000", "X", 2, None),  # not a hemisphere
+    ],
+)
+def test_coord_requires_padding_and_a_hemisphere(value, hemi, width, expected):
+    from modcruise.feed.nmea import _coord
+
+    got = _coord(value, hemi, width)
+    assert got == (expected if expected is None else pytest.approx(expected, abs=1e-3))
