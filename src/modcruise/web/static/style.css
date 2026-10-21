@@ -400,6 +400,11 @@ table.fields td.group {
   color: var(--accent);
 }
 
+.versions {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
 .versions .version {
   padding: 2px 0;
   border-bottom: 1px solid var(--line);

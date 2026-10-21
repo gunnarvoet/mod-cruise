@@ -64,6 +64,7 @@ const ui = {
   comparePlan: null,
   unlocked: false,
   budgetOpen: false,
+  versionsAll: false,
   busy: false,
 };
 
@@ -336,6 +337,10 @@ export function flashRow(id) {
 }
 
 const versionHandlers = {
+  toggleAll() {
+    ui.versionsAll = !ui.versionsAll;
+    renderVersions($("versions-panel"), cruise, ui, versionHandlers);
+  },
   async open(version) {
     const plan = await api.getPlan(version);
     ui.viewing = version;

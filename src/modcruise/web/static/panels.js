@@ -331,12 +331,19 @@ function setPath(obj, path, value) {
   o[path[path.length - 1]] = value;
 }
 
-// handlers: {open(version), compare(version | null), restore(version)}
+const VERSIONS_SHOWN = 5;
+
+// handlers: {open(version), compare(version | null), restore(version), toggleAll()}
+// Shows the newest VERSIONS_SHOWN versions plus the current, viewed and
+// compared ones, unless ui.versionsAll is set.
 export function renderVersions(container, cruise, ui, handlers) {
   const frag = document.createDocumentFragment();
   frag.append(el("h4", {}, "Versions"));
   const list = el("div", { class: "versions" });
-  for (const v of [...(cruise?.versions ?? [])].reverse()) {
+  const all = [...(cruise?.versions ?? [])].reverse();
+  const keep = new Set([cruise?.current_version, ui.viewing, ui.compare]);
+  const shown = ui.versionsAll ? all : all.filter((v, i) => i < VERSIONS_SHOWN || keep.has(v.version));
+  for (const v of shown) {
     const line = el("div", { class: `version${v.version === cruise.current_version ? " current" : ""}${v.version === ui.viewing ? " viewing" : ""}` });
     line.append(
       el("span", { class: "vnum" }, `v${v.version}`),
@@ -352,6 +359,10 @@ export function renderVersions(container, cruise, ui, handlers) {
     list.append(line);
   }
   frag.append(list);
+  if (all.length > VERSIONS_SHOWN) {
+    const label = ui.versionsAll ? "show fewer" : `show all ${all.length}`;
+    frag.append(el("button", { class: "mini", onclick: () => handlers.toggleAll() }, label));
+  }
   container.replaceChildren(frag);
 }
 
