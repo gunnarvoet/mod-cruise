@@ -42,6 +42,11 @@ def _umask() -> int:
     return mask
 
 
+_UMASK = _umask()
+"""Read once at import, while the process is single-threaded. ``os.umask`` is process-global,
+so reading it later would zero it for an instant while other threads create files."""
+
+
 def _write_text_atomic(path: Path, text: str) -> None:
     """Write ``text`` to a uniquely named ``.part`` file beside ``path`` and rename it into place.
 
@@ -56,7 +61,7 @@ def _write_text_atomic(path: Path, text: str) -> None:
     try:
         with f:
             f.write(text)
-        os.chmod(part, 0o666 & ~_umask())
+        os.chmod(part, 0o666 & ~_UMASK)
         os.replace(part, path)
     except BaseException:
         part.unlink(missing_ok=True)

@@ -149,3 +149,13 @@ async def test_udp_connection_lost_surfaces_as_an_error():
     with pytest.raises(OSError, match="endpoint closed"):
         await asyncio.wait_for(first, 2)
     assert gen._transport is None
+
+
+def test_rejected_coordinate_is_logged_once(caplog):
+    m = Merger(["GGA"], now=lambda: datetime(2025, 10, 26, 14, 32, tzinfo=UTC))
+    bad = with_checksum("$GPGGA,143207.00,3241.2000,N,1652.8000,W,1,09,0.9,12.3,M,45.0,M,,*")
+    with caplog.at_level("WARNING", logger="modcruise.feed"):
+        assert m.feed(bad) is None and m.feed(bad) is None
+        assert m.feed(with_checksum(GGA)) is not None
+    hits = [r for r in caplog.records if "coordinate" in r.message]
+    assert len(hits) == 1 and "1652.8000" in hits[0].message

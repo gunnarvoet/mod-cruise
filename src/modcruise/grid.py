@@ -337,6 +337,12 @@ class GridFile:
         lon_raw = np.asarray(ds[lon].values, dtype=float)
         if lat_nodes.size < 2 or lon_raw.size < 2:
             raise GridError(f"{name}: grid needs at least two rows and two columns")
+        # a projected grid with axis attributes and no units gets this far: catch it by range
+        if lat_nodes.min() < -90.0 or lat_nodes.max() > 90.0:
+            raise GridError(
+                f"{name}: latitude {lat} runs {lat_nodes.min():g} to {lat_nodes.max():g}, "
+                "outside -90 to 90; not a geographic grid"
+            )
         dlat = _step(lat_nodes, name, "latitude")
         lon_norm = np.array([geo.normalize_lon(v) for v in lon_raw])
         # sorted unique nodes with the index of each one's first occurrence, so a global

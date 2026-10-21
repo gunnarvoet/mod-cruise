@@ -245,3 +245,20 @@ def test_atomic_writes_from_two_threads_leave_one_valid_file(tmp_path):
     umask = os.umask(0)
     os.umask(umask)
     assert target.stat().st_mode & 0o777 == 0o666 & ~umask  # not the 0600 of a temp file
+
+
+def test_atomic_write_does_not_touch_the_process_umask(tmp_path, monkeypatch):
+    # os.umask is process-global: reading it by setting it would race other threads' files
+    import os
+
+    from modcruise.cruise import _write_text_atomic
+
+    mask = os.umask(0)
+    os.umask(mask)
+
+    def boom(_):
+        raise AssertionError("os.umask called during a write")
+
+    monkeypatch.setattr(os, "umask", boom)
+    _write_text_atomic(tmp_path / "t.txt", "x\n")
+    assert (tmp_path / "t.txt").stat().st_mode & 0o777 == 0o666 & ~mask

@@ -216,3 +216,16 @@ def test_lat_and_lon_on_one_dimension_are_rejected(tmp_path, sidecar):
     ds.to_netcdf(p)
     with pytest.raises(GridError, match="share the dimension"):
         GridFile.open(p, "track", sidecar)
+
+
+def test_projected_axes_without_units_are_rejected_by_the_latitude_range(tmp_path):
+    x = np.arange(300000.0, 301001.0, 500.0)
+    y = np.arange(4000000.0, 4001001.0, 500.0)
+    ds = xr.Dataset(
+        {"v": (("y", "x"), np.zeros((y.size, x.size)))},
+        coords={"x": ("x", x, {"axis": "X"}), "y": ("y", y, {"axis": "Y"})},
+    )
+    p = tmp_path / "utm_nounits.nc"
+    ds.to_netcdf(p)
+    with pytest.raises(GridError, match="latitude .* outside -90 to 90"):
+        GridFile.open(p, "utm", GridSidecar())

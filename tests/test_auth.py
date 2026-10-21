@@ -159,3 +159,16 @@ def test_non_ascii_cookie_is_rejected_not_an_error(tmp_path):
     assert sessions.parse(payload + ".éé", now) is None
     assert sessions.verify("é.é", now) is None
     assert sessions.parse(good, now) == ("t", now)
+
+
+def test_row_without_hash_is_skipped_and_the_others_still_log_in(tmp_path, caplog):
+    u = Users(tmp_path / "users.toml")
+    u.add("gunnar", "pw")
+    (tmp_path / "users.toml").write_text(
+        (tmp_path / "users.toml").read_text() + '\n[[users]]\nname = "eve"\n'
+    )
+    with caplog.at_level("WARNING", logger="modcruise.auth"):
+        assert u.names() == ["gunnar"] and u.verify("gunnar", "pw")
+        assert u.names() == ["gunnar"]
+    hits = [r.message for r in caplog.records]
+    assert len(hits) == 1 and "skipped" in hits[0] and "nobody can log in" not in hits[0]

@@ -67,16 +67,17 @@ class Users:
         except (tomllib.TOMLDecodeError, OSError) as e:
             if strict:
                 raise
-            self._warn_once(f"{self.path}: {e}")
+            self._warn_once(f"users file unusable, nobody can log in: {self.path}: {e}")
             return []
         kept = [u for u in rows if isinstance(u, dict) and "name" in u and "hash" in u]
         if len(kept) != len(rows):
-            self._warn_once(f"{self.path}: {len(rows) - len(kept)} row(s) without name and hash")
+            n = len(rows) - len(kept)
+            self._warn_once(f"{self.path}: {n} user row(s) without name or hash skipped")
         return kept
 
     def _warn_once(self, message: str) -> None:
         if message != self._bad:
-            log.warning("users file unusable, nobody can log in: %s", message)
+            log.warning("%s", message)
             self._bad = message
 
     def _save(self, users: list[dict]) -> None:

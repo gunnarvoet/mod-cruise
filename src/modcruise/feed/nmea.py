@@ -5,10 +5,13 @@ and course, HDT heading, DPT depth. A record is produced on each position
 sentence with the latest values of the others.
 """
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 
 from modcruise.feed import PositionRecord
+
+log = logging.getLogger("modcruise.feed")
 
 # Minimum field counts after the sentence type, per type we read.
 MIN_FIELDS = {"GGA": 10, "RMC": 10, "VTG": 8, "HDT": 2, "DPT": 2}
@@ -112,6 +115,20 @@ class Merger:
         self.heading: float | None = None
         self.depth_m: float | None = None
         self.rmc_date: date | None = None
+        self._bad_coord: str | None = None  # the last rejected coordinate, logged once
+
+    def _warn_coord(self, fields: list[str]) -> None:
+        """Log a position field the parser refuses, once per distinct value.
+
+        A receiver that omits the zero padding or the hemisphere letter would
+        otherwise give no fix and no clue: the page shows a stale feed only.
+        """
+        if not any(fields):
+            return  # no fix in the sentence, nothing to report
+        text = ",".join(fields)
+        if text != self._bad_coord:
+            log.warning("coordinate refused (needs ddmm.m,N and dddmm.m,E zero padded): %s", text)
+            self._bad_coord = text
 
     def feed(self, line: str) -> PositionRecord | None:
         parsed = parse_line(line)
@@ -145,7 +162,10 @@ class Merger:
                 return None
             lat, lon = _coord(f[1], f[2], 2), _coord(f[3], f[4], 3)
             clock = _hms(f[0])
-            if lat is None or lon is None or clock is None:
+            if lat is None or lon is None:
+                self._warn_coord(f[1:5])
+                return None
+            if clock is None:
                 return None
             day = self.rmc_date or self._now().date()
             return self._record(day, clock, lat, lon, "GGA", dated=False)
@@ -154,7 +174,10 @@ class Merger:
                 return None
             lat, lon = _coord(f[2], f[3], 2), _coord(f[4], f[5], 3)
             clock = _hms(f[0])
-            if lat is None or lon is None or clock is None:
+            if lat is None or lon is None:
+                self._warn_coord(f[2:6])
+                return None
+            if clock is None:
                 return None
             if f[6]:
                 self.sog_kn = _float(f[6])
