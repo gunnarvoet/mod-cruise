@@ -10,6 +10,7 @@ Layout::
       layers/ track/ assets/ basemap/ cache/
 """
 
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -30,6 +31,20 @@ SUBDIRS = ("plan", "layers", "track", "assets", "basemap", "cache")
 
 class StaleVersionError(Exception):
     """The plan being saved was loaded from a version that is no longer current."""
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    """Write ``text`` to a ``.part`` file beside ``path`` and rename it into place.
+
+    A crash mid-write leaves at most a ``.part`` file, never a truncated ``path``.
+    """
+    part = path.with_name(path.name + ".part")
+    try:
+        part.write_text(text)
+        os.replace(part, path)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
 
 
 def _toml_value(v) -> str:
@@ -83,7 +98,7 @@ def _write_toml(data: dict, path: Path) -> None:
     for name, rows in arrays:
         for row in rows:
             lines += ["", f"[[{name}]]", *_table_lines(row)]
-    path.write_text("\n".join(lines) + "\n")
+    _write_text_atomic(path, "\n".join(lines) + "\n")
 
 
 class Cruise:
@@ -212,8 +227,8 @@ class Cruise:
         meta = PlanMeta(version=n, author=author, saved_at=datetime.now(UTC), message=message)
         # model_copy skips validators; re-validate so a bad plan never reaches disk
         saved = Plan.model_validate(plan.model_dump() | {"meta": meta.model_dump()})
-        self._version_path(n).write_text(saved.to_json())
-        (self._plan_dir / "current").write_text(f"v{n:04d}\n")
+        _write_text_atomic(self._version_path(n), saved.to_json())
+        _write_text_atomic(self._plan_dir / "current", f"v{n:04d}\n")
         return saved
 
     def restore(self, version: int, author: str, message: str) -> Plan:

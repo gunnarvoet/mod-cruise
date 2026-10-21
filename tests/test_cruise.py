@@ -179,3 +179,18 @@ def test_init_config_accepts_appended_grid_tables(tmp_path):
     data = tomllib.loads(cfg.read_text())
     assert data["bathymetry"][0]["name"] == "g"
     assert Cruise.open(c.path).config.bathymetry[0].name == "g"
+
+
+def test_save_never_leaves_a_partial_version_or_pointer(tmp_path, monkeypatch):
+    c = Cruise.init(tmp_path / "c", CFG)
+    plan_dir = tmp_path / "c" / "plan"
+
+    def boom(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("modcruise.cruise.os.replace", boom)
+    with pytest.raises(OSError):
+        c.save(c.plan.model_copy(update={"items": _items()}), author="gv", message="m")
+    assert not (plan_dir / "v0002.json").exists()
+    assert (plan_dir / "current").read_text().strip() == "v0001"
+    assert list(plan_dir.glob("*.part")) == []
