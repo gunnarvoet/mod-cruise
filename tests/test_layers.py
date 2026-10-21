@@ -312,3 +312,29 @@ def test_tile_removed_under_a_reader_is_rendered_again(tmp_path, sst_file, monke
 
     monkeypatch.setattr(Path, "read_bytes", vanish)
     assert r.tile("s", "2", 5, 14, 12).startswith(b"\x89PNG") and len(hits) == 1
+
+
+def test_tile_render_after_a_replace_writes_nothing_into_the_old_stamp(
+    tmp_path, sst_file, monkeypatch
+):
+    import dataclasses
+
+    import modcruise.layers as layers_mod
+
+    r, _ = _registry(tmp_path, lambda: 0.0, settle_s=0.0)
+    (tmp_path / "layers").mkdir()
+    shutil.copyfile(sst_file, tmp_path / "layers" / "s.nc")
+    r.scan()
+    old = r.entry("s")
+    real = layers_mod.render_tile
+
+    def swap_then_render(*a, **k):
+        # the layer is replaced while this request renders
+        newer = dataclasses.replace(old, stamp="newer", dir=tmp_path / "cache" / "s" / "newer")
+        r._entries = {**r._entries, "s": newer}
+        return real(*a, **k)
+
+    monkeypatch.setattr(layers_mod, "render_tile", swap_then_render)
+    png = r.tile("s", "2", 5, 14, 12)
+    assert png.startswith(b"\x89PNG")
+    assert not (old.dir / "tiles").exists()

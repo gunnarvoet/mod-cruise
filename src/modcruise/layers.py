@@ -368,6 +368,10 @@ class LayerRegistry:
                 pass  # removed under us (a cache sweep, a layer replaced): render it again
         window = self.slices.get((name, e.stamp, s), lambda: e.file.slice(s))
         png = render_tile(window, z, x, y, info)
+        if self._entries.get(name) is not e:
+            # replaced while rendering: a write would recreate the old stamp's directory
+            # that _load just removed, so the tile goes to the client only
+            return png
         try:
             p.parent.mkdir(parents=True, exist_ok=True)
             tmp = _tile_tmp(p)
