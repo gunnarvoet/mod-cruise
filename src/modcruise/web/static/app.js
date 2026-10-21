@@ -102,7 +102,7 @@ function renderPanels() {
 
 const typingPanels = () => isTypingIn(document.activeElement, [$("item-panel"), $("params-panel")]);
 function renderStalePanels() {
-  if (!ui.panelsStale || typingPanels()) return;
+  if (!ui.panelsStale || shouldDeferRender(document.activeElement, [$("item-panel"), $("params-panel")])) return;
   ui.panelsStale = false;
   renderPanels();
 }
@@ -378,8 +378,11 @@ const versionHandlers = {
     const saved = await api.restore(version, message);
     await refreshCruise();
     ui.viewing = null;
-    state.markSaved(saved);
-    banner(`Restored v${version} as v${saved.meta.version}.`, 3000);
+    // edits made before opening this version are still a draft; keep them and offer them
+    const hadDraft = Boolean(state.draft()?.plan);
+    state.markSaved(saved, { keepDraft: hadDraft });
+    if (hadDraft) offerDraft(saved);
+    else banner(`Restored v${version} as v${saved.meta.version}.`, 3000);
   },
 };
 

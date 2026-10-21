@@ -30,6 +30,13 @@ export function createState({ storage, cruiseId }) {
     }
   }
 
+  // The stored draft mirrors dirty: a plan back at its saved state leaves no draft
+  // behind, so a reload never offers edits that are not there.
+  function syncDraft() {
+    if (state.dirty) writeDraft();
+    else state.clearDraft();
+  }
+
   const state = {
     get plan() {
       return plan;
@@ -76,7 +83,7 @@ export function createState({ storage, cruiseId }) {
       undoStack.push(plan);
       redoStack = [];
       plan = next;
-      writeDraft();
+      syncDraft();
       emit("change", { label });
     },
 
@@ -85,7 +92,7 @@ export function createState({ storage, cruiseId }) {
     revertLast() {
       if (!undoStack.length) return;
       plan = undoStack.pop();
-      writeDraft();
+      syncDraft();
       emit("change", { label: "revert" });
     },
 
@@ -93,7 +100,7 @@ export function createState({ storage, cruiseId }) {
       if (!undoStack.length) return;
       redoStack.push(plan);
       plan = undoStack.pop();
-      writeDraft();
+      syncDraft();
       emit("change", { label: "undo" });
     },
 
@@ -101,19 +108,20 @@ export function createState({ storage, cruiseId }) {
       if (!redoStack.length) return;
       undoStack.push(plan);
       plan = redoStack.pop();
-      writeDraft();
+      syncDraft();
       emit("change", { label: "redo" });
     },
 
-    // Mark the current plan as saved: stacks are cleared and the draft removed.
-    markSaved(savedPlan) {
+    // Mark the current plan as saved: stacks are cleared and the draft removed,
+    // unless keepDraft asks to hold it for a later offer (a restore while edits exist).
+    markSaved(savedPlan, { keepDraft = false } = {}) {
       plan = clone(savedPlan);
       baseVersion = savedPlan?.meta?.version ?? baseVersion;
       undoStack = [];
       redoStack = [];
       savedJson = JSON.stringify(plan);
       readOnly = false; // a save or restore makes this plan the current one
-      state.clearDraft();
+      if (!keepDraft) state.clearDraft();
       emit("change", { label: "saved" });
     },
 

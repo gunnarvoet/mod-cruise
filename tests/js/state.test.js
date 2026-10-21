@@ -249,3 +249,36 @@ test("markSaved clears read only", () => {
   assert.equal(s.readOnly, false);
   assert.equal(s.baseVersion, 3);
 });
+
+test("the stored draft follows dirty: gone once the plan is back at the saved state", () => {
+  const storage = stubStorage();
+  const s = createState({ storage, cruiseId: "c" });
+  s.load(plan());
+  s.apply("move", (p) => {
+    p.items[0].position.lat = 2;
+  });
+  assert.ok(s.draft());
+  s.undo();
+  assert.equal(s.dirty, false);
+  assert.equal(s.draft(), null);
+  s.redo();
+  assert.ok(s.draft());
+  s.undo();
+  s.apply("noop", () => {}); // apply drops the redo stack, so this comes last
+  assert.equal(s.draft(), null);
+});
+
+test("markSaved can keep the stored draft for a later offer", () => {
+  const storage = stubStorage();
+  const s = createState({ storage, cruiseId: "c" });
+  s.load(plan());
+  s.apply("move", (p) => {
+    p.items[0].position.lat = 2;
+  });
+  const v3 = { ...plan(), meta: { ...plan().meta, version: 3 } };
+  s.markSaved(v3, { keepDraft: true });
+  assert.ok(s.draft(), "draft kept");
+  assert.equal(s.dirty, false);
+  s.markSaved(v3);
+  assert.equal(s.draft(), null);
+});
