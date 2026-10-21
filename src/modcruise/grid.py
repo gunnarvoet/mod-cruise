@@ -187,10 +187,18 @@ def max_zoom_for(dlat: float, lat_mid: float) -> int:
 # reading -------------------------------------------------------------------
 
 
+def _is_meter_unit(units) -> bool:
+    u = str(units).lower()
+    return u.startswith("m") and "degree" not in u
+
+
 def _find_coord(ds: xr.Dataset, standard: str, axis: str, units: frozenset, names) -> str | None:
     for c in ds.coords:
         a = ds[c].attrs
-        if a.get("standard_name") == standard or a.get("axis") == axis or a.get("units") in units:
+        if a.get("standard_name") == standard or a.get("units") in units:
+            return str(c)
+        # a CF axis attribute alone is not enough: projected grids carry axis X/Y in meters
+        if a.get("axis") == axis and not _is_meter_unit(a.get("units", "")):
             return str(c)
     for n in names:
         if n in ds.coords:
@@ -199,12 +207,7 @@ def _find_coord(ds: xr.Dataset, standard: str, axis: str, units: frozenset, name
 
 
 def _meter_coords(ds: xr.Dataset) -> list[str]:
-    out = []
-    for c in ds.coords:
-        u = str(ds[c].attrs.get("units", "")).lower()
-        if u.startswith("m") and "degree" not in u:
-            out.append(str(c))
-    return out
+    return [str(c) for c in ds.coords if _is_meter_unit(ds[c].attrs.get("units", ""))]
 
 
 def _pick_var(ds: xr.Dataset, name: str, lat: str, lon: str, wanted: str | None) -> str:
@@ -319,9 +322,14 @@ class GridFile:
                 raise GridError(
                     f"{name}: coordinate {c} is two-dimensional; regrid to latitude and longitude"
                 )
+        lat_dim, lon_dim = ds[lat].dims[0], ds[lon].dims[0]
+        if lat_dim == lon_dim:
+            raise GridError(
+                f"{name}: latitude and longitude share the dimension {lat_dim}; regrid to a "
+                "latitude by longitude raster"
+            )
         var = _pick_var(ds, name, lat, lon, sidecar.var)
         da = ds[var]
-        lat_dim, lon_dim = ds[lat].dims[0], ds[lon].dims[0]
         if lat_dim not in da.dims or lon_dim not in da.dims:
             raise GridError(f"{name}: variable {var} is not on {lat}, {lon}")
 

@@ -185,3 +185,34 @@ def test_repeated_wrap_column_is_dropped(tmp_path):
 def test_sidecar_range_order_is_an_error():
     with pytest.raises(ValidationError, match="vmin must be below vmax"):
         GridSidecar(vmin=5, vmax=5)
+
+
+def test_cf_projected_axes_in_meters_are_rejected(tmp_path):
+    x = np.arange(300000.0, 301001.0, 500.0)
+    y = np.arange(4000000.0, 4001001.0, 500.0)
+    ax = {"X": "projection_x_coordinate", "Y": "projection_y_coordinate"}
+    attrs = {k: {"axis": k, "standard_name": v, "units": "metre"} for k, v in ax.items()}
+    ds = xr.Dataset(
+        {"v": (("y", "x"), np.zeros((y.size, x.size)))},
+        coords={"x": ("x", x, attrs["X"]), "y": ("y", y, attrs["Y"])},
+    )
+    p = tmp_path / "utm.nc"
+    ds.to_netcdf(p)
+    with pytest.raises(GridError, match="in meters"):
+        GridFile.open(p, "utm", GridSidecar())
+
+
+@pytest.mark.parametrize("sidecar", [GridSidecar(), GridSidecar(vmin=0.0, vmax=1.0)])
+def test_lat_and_lon_on_one_dimension_are_rejected(tmp_path, sidecar):
+    obs = np.arange(5)
+    ds = xr.Dataset(
+        {"v": (("obs",), np.zeros(5))},
+        coords={
+            "lat": ("obs", 30.0 + obs * 0.1, {"units": "degrees_north"}),
+            "lon": ("obs", -20.0 + obs * 0.1, {"units": "degrees_east"}),
+        },
+    )
+    p = tmp_path / "track.nc"
+    ds.to_netcdf(p)
+    with pytest.raises(GridError, match="share the dimension"):
+        GridFile.open(p, "track", sidecar)
