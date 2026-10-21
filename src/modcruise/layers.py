@@ -362,7 +362,10 @@ class LayerRegistry:
             return TRANSPARENT_TILE
         p = e.dir / "tiles" / sel / str(z) / str(x) / f"{y}.png"
         if p.is_file():
-            return p.read_bytes()
+            try:
+                return p.read_bytes()
+            except OSError:
+                pass  # removed under us (a cache sweep, a layer replaced): render it again
         window = self.slices.get((name, e.stamp, s), lambda: e.file.slice(s))
         png = render_tile(window, z, x, y, info)
         try:

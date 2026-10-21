@@ -291,3 +291,24 @@ async def test_run_polls_and_publishes(tmp_path, sst_file):
             break
     task.cancel()
     assert events and events[0][1]["layers"][0]["name"] == "s"
+
+
+def test_tile_removed_under_a_reader_is_rendered_again(tmp_path, sst_file, monkeypatch):
+    from pathlib import Path
+
+    r, _ = _registry(tmp_path, lambda: 0.0, settle_s=0.0)
+    (tmp_path / "layers").mkdir()
+    shutil.copyfile(sst_file, tmp_path / "layers" / "s.nc")
+    r.scan()
+    first = r.tile("s", "2", 5, 14, 12)  # renders and writes the file
+    assert first.startswith(b"\x89PNG")
+    real, hits = Path.read_bytes, []
+
+    def vanish(self):
+        if self.suffix == ".png" and not hits:
+            hits.append(self)
+            raise FileNotFoundError(self)
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", vanish)
+    assert r.tile("s", "2", 5, 14, 12).startswith(b"\x89PNG") and len(hits) == 1
