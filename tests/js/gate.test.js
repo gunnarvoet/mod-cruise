@@ -24,15 +24,19 @@ function harness({ gated = () => true } = {}) {
   let depth = 1;
   let generation = 0;
   let baseline = [];
+  const hooks = {
+    // swapped by the tests that need a misbehaving callback
+    onResult: (result, info) => {
+      baseline = result.violations;
+      events.push(["result", result.id, info.superseded]);
+    },
+  };
   const q = createComputeQueue({
     compute: (plan) => new Promise((resolve, reject) => pendingComputes.push({ plan, resolve, reject })),
     snapshot: () => ({ plan: { depth }, depth, generation }),
     isGated: gated,
     baseline: () => baseline,
-    onResult: (result, info) => {
-      baseline = result.violations;
-      events.push(["result", result.id, info.superseded]);
-    },
+    onResult: (result, info) => hooks.onResult(result, info),
     onRefused: (info) => {
       events.push(["refused", info.fresh.map((x) => x.key), info.depth, info.more]);
       depth = info.depth - 1;
@@ -43,7 +47,7 @@ function harness({ gated = () => true } = {}) {
   const settle = (id, violations = []) => pendingComputes.shift().resolve({ id, violations });
   const fail = (msg) => pendingComputes.shift().reject(new Error(msg));
   const tick = () => new Promise((r) => setTimeout(r, 0));
-  return { q, events, settle, fail, tick, pendingComputes, edit: () => (depth += 1), bump: () => (generation += 1) };
+  return { q, hooks, events, settle, fail, tick, pendingComputes, edit: () => (depth += 1), bump: () => (generation += 1) };
 }
 
 test("a burst: the second edit waits and computes after the first result", async () => {
@@ -134,4 +138,54 @@ test("a held superseded result is delivered when the follow-up compute fails", a
   h.fail("still down");
   await h.tick();
   assert.deepEqual(h.events.at(-1), ["error", "still down"]); // delivered once, not again
+});
+
+test("a refused follow-up keeps the held result until the revert lands", async () => {
+  const h = harness();
+  h.q.run("a");
+  h.edit();
+  h.q.run("b");
+  h.settle("A");
+  await h.tick();
+  h.settle("B", [v("s1:cable", "hard")]); // b refused: the revert is queued
+  await h.tick();
+  assert.deepEqual(h.events.at(-1), ["refused", ["s1:cable"], 2, false]); // b's own depth, no later edit
+  h.settle("R"); // the revert compute succeeds and clears the held A
+  await h.tick();
+  assert.deepEqual(h.events.at(-1), ["result", "R", false]);
+  h.q.run("c");
+  h.fail("down");
+  await h.tick();
+  assert.deepEqual(h.events.slice(-1), [["error", "down"]]); // A is not drawn again
+});
+
+test("a refused follow-up whose revert fails draws the held result once", async () => {
+  const h = harness();
+  h.q.run("a");
+  h.edit();
+  h.q.run("b");
+  h.settle("A");
+  await h.tick();
+  h.settle("B", [v("s1:cable", "hard")]);
+  await h.tick();
+  h.fail("down"); // the revert compute fails: A matches the reverted plan and is drawn
+  await h.tick();
+  assert.deepEqual(h.events.slice(-2), [["result", "A", false], ["error", "down"]]);
+});
+
+test("a render error during the held draw does not swallow the compute error", async () => {
+  const h = harness();
+  const draw = h.hooks.onResult;
+  h.hooks.onResult = (r, info) => {
+    if (!info.superseded) throw new Error("render failed");
+    draw(r, info);
+  };
+  h.q.run("a");
+  h.q.run("b");
+  h.settle("A");
+  await h.tick();
+  h.fail("down");
+  await h.tick();
+  assert.deepEqual(h.events.at(-1), ["error", "down"]);
+  assert.equal(h.q.inFlight, false);
 });

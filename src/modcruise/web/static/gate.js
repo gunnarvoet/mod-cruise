@@ -44,7 +44,12 @@ export function createComputeQueue({ compute, snapshot, isGated, baseline, onRes
           // the follow-up failed: the screen gets the result it was waiting behind
           const r = held;
           held = null;
-          onResult(r, { superseded: false });
+          try {
+            onResult(r, { superseded: false });
+          } catch (drawError) {
+            // a render failure must not hide the compute failure; it is reported too
+            onError(drawError);
+          }
         }
         onError(e);
         return;
