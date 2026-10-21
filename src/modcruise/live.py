@@ -109,7 +109,7 @@ class Cursor:
 
     def update(self, plan: Plan, rec: PositionRecord, now: datetime) -> bool:
         """Apply one record. Returns whether the target or an inference changed."""
-        changed = False
+        changed = self._back_alongside(plan, rec)
         while True:
             tgt = self.target(plan)
             if tgt is None:
@@ -126,6 +126,29 @@ class Cursor:
             changed = changed or advanced
             if not advanced or not self._done(tgt):
                 return changed
+
+    def _back_alongside(self, plan: Plan, rec: PositionRecord) -> bool:
+        """Drop a first-port departure read from motion when the ship is alongside again.
+
+        The early-sailing rule reads a fix well clear of the port and under way as a
+        departure. The ship steaming into port the day before a planned departure
+        looks the same, so the port was marked departed before the cruise began, and
+        a rebuild from the log brought that back after every save. A fix within the
+        on-station radius and slow means the ship is in port, whatever an earlier run
+        looked like. An editor-set departure is never touched.
+        """
+        first = plan.items[0] if plan.items else None
+        if not isinstance(first, Port) or first.actual.departed is not None:
+            return False
+        inf = self.inferred.get(first.id)
+        if inf is None or inf.departed is None:
+            return False
+        pos = _arrive_pos(first)
+        slow = rec.sog_kn is None or rec.sog_kn < self.config.on_station_max_sog_kn
+        if pos is None or not slow or _dist(rec, pos) > self.config.on_station_radius_nm:
+            return False
+        del self.inferred[first.id]
+        return True
 
     def _step(self, plan: Plan, tgt: Item, rec: PositionRecord, now: datetime) -> bool:
         """Evaluate the rules for the current target. Returns whether something changed."""

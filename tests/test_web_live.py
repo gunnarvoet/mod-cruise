@@ -433,3 +433,31 @@ def test_position_throttle_never_drops_a_feed_error():
     # the event that reports the feed failure is the last of the burst: it always goes
     ended = {"record": {}, "feed_error": "replay ended"}
     assert send_position(ended, last_sent=10.0, now=10.3) is True
+
+
+def test_arrival_into_the_first_port_is_not_a_departure(fake_live, ship_cruise_dir):
+    # the plan departs p0 at 08:00 on Mar 1; the ship steams into port the day before,
+    # lies alongside overnight, and a save at 02:00 must not read the arrival as a sailing
+    day = datetime(2027, 3, 1, tzinfo=UTC)
+    arrive = day - timedelta(hours=14)  # Feb 28 10:00
+    for k in range(0, 60, 10):
+        t = arrive + timedelta(minutes=k)
+        fake_live.clock.set_now(t)
+        fake_live.on_record(rec(t, 0.3 - k / 200, 0.0, 10.0), t)  # coming in from 18 nm
+    assert fake_live.cursor.inferred["p0"].departed == arrive  # the live path reads a sailing
+    for k in range(0, 600, 30):
+        t = arrive + timedelta(hours=1, minutes=k)
+        fake_live.clock.set_now(t)
+        fake_live.on_record(rec(t, 0.001, 0.001, 0.0), t)  # alongside, slow
+    assert "p0" not in fake_live.cursor.inferred  # alongside again: not departed
+    assert fake_live.cursor.target_id == "p0"
+    fake_live.clock.set_now(day + timedelta(hours=2))
+    fake_live.on_plan_changed()  # a save overnight
+    assert "p0" not in fake_live.cursor.inferred
+    assert fake_live.cursor.target_id == "p0"
+    sailed = day + timedelta(hours=7)
+    for k in range(0, 30, 10):
+        t = sailed + timedelta(minutes=k)
+        fake_live.clock.set_now(t)
+        fake_live.on_record(rec(t, 0.2 + k / 600, 0.2, 9.0), t)
+    assert fake_live.cursor.inferred["p0"].departed == sailed

@@ -25,8 +25,9 @@ from modcruise.web.events import watch_current
 log = logging.getLogger("modcruise.live")
 
 REBUILD_FALLBACK_HOURS = 48
-EARLY_SAILING_HOURS = 24  # how far before the planned departure the rebuild reads the log
 """How far back the cursor rebuild reads the log when the plan gives no later anchor."""
+EARLY_SAILING_HOURS = 24
+"""How far before the first port's planned departure the cursor rebuild reads the log."""
 QUEUE_SIZE = 256
 """Events a slow subscriber may fall behind by before its oldest position events are dropped."""
 
