@@ -1,5 +1,6 @@
 // The time budget strip: hour sums by category and one bar per UTC day with
-// the items as blocks, daylight at the ship position shaded, and the moon glyph.
+// the items as blocks, free time before fixed arrivals hatched, daylight at the
+// ship position shaded, and the moon glyph.
 
 import { moonTitle } from "./items.js";
 
@@ -57,7 +58,7 @@ export function renderBudget(container, result, onClose) {
   }
   const work = Object.entries(b.work_hours ?? {}).map(([k, v]) => `${k} ${h(v)}`);
   const margin = result.margin_hours == null ? "no allowed end" : `margin ${result.margin_hours >= 0 ? "+" : ""}${h(result.margin_hours)}`;
-  const summary = el("div", { class: "budget-summary" }, [`steam ${h(b.steam_hours)}`, ...work, `settle ${h(b.settle_hours)}`, `weather ${h(b.weather_hours)}`, `total ${h(b.total_hours)}`, margin].join(" · "));
+  const summary = el("div", { class: "budget-summary" }, [`steam ${h(b.steam_hours)}`, ...work, `settle ${h(b.settle_hours)}`, `weather ${h(b.weather_hours)}`, ...(b.idle_hours > 0 ? [`free ${h(b.idle_hours)}`] : []), `total ${h(b.total_hours)}`, margin].join(" · "));
   container.append(summary);
 
   const wrap = el("div", { class: "budget" });
@@ -73,20 +74,32 @@ export function renderBudget(container, result, onClose) {
     const bar = el("div", { class: "bar" });
     const marks = lightMarks(day, result.daylight?.[date]);
     for (const b of marks.bands) bar.append(el("div", { class: "daylight", style: `left:${b.left}%;width:${b.width}%` }));
-    for (const r of rows) {
+    rows.forEach((r, i) => {
       const ra = new Date(r.arrive).getTime();
       const rd = new Date(r.depart).getTime();
+      // the item's free time is the end of its interval, up to its departure
+      const busyEnd = rd - r.idle_hours * 3_600_000;
+      if (r.idle_hours > 0) {
+        const from = Math.max(busyEnd, day);
+        const to = Math.min(rd, day + DAY_MS);
+        if (to > from) {
+          const left = ((from - day) / DAY_MS) * 100;
+          const width = Math.max(((to - from) / DAY_MS) * 100, 0.3);
+          const before = rows[i + 1] ? ` before ${rows[i + 1].name}` : "";
+          bar.append(el("div", { class: "seg free", title: `free ${h(r.idle_hours)} at ${r.name}${before}`, style: `left:${left.toFixed(2)}%;width:${width.toFixed(2)}%` }));
+        }
+      }
       const from = Math.max(ra, day);
-      const to = Math.min(rd, day + DAY_MS);
-      if (to <= from) continue;
+      const to = Math.min(busyEnd, day + DAY_MS);
+      if (to <= from) return;
       const left = ((from - day) / DAY_MS) * 100;
       const width = Math.max(((to - from) / DAY_MS) * 100, 0.3);
       bar.append(el("div", { class: "seg", title: `${r.name} ${r.kind} ${r.arrive.slice(5, 16)} to ${r.depart.slice(5, 16)} UTC`, style: `left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;background:${KIND_COLOR[r.kind] ?? "#777"}` }));
-    }
+    });
     for (const l of marks.lines) bar.append(el("div", { class: `sunline ${l.kind}`, title: l.title, style: `left:${l.left}%` }));
     wrap.append(el("div", { class: "day" }, label, bar));
   }
   container.append(wrap);
-  const legend = el("div", { class: "hint" }, "bars are UTC days, the light band is daylight at the ship position with lines at sunrise and sunset, blocks are items by kind: ", ...Object.entries(KIND_COLOR).flatMap(([k, c]) => [el("span", { class: "swatch", style: `background:${c}` }), ` ${k} `]));
+  const legend = el("div", { class: "hint" }, "bars are UTC days, the light band is daylight at the ship position with lines at sunrise and sunset, blocks are items by kind: ", ...Object.entries(KIND_COLOR).flatMap(([k, c]) => [el("span", { class: "swatch", style: `background:${c}` }), ` ${k} `]), el("span", { class: "swatch free" }), " free");
   container.append(legend);
 }

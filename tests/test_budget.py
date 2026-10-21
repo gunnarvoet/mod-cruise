@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -35,3 +35,12 @@ def test_budget_splits_steam_work_settle_weather():
     assert b.work_hours["station"] == pytest.approx(s.rows[1].work_hours - 0.25)
     assert b.steam_hours == pytest.approx(s.rows[1].steam_hours + s.rows[3].steam_hours)
     assert b.total_hours == pytest.approx((s.end - s.rows[0].depart).total_seconds() / 3600)
+
+
+def test_budget_free_time_from_fixed_arrival():
+    plan = _plan()
+    plan.items[-1].arrive = T0 + timedelta(hours=48)
+    s = compute_schedule(plan)
+    b = compute_budget(s, plan)
+    assert b.idle_hours == pytest.approx(s.rows[-2].idle_hours) and b.idle_hours > 0
+    assert b.total_hours == pytest.approx(48)

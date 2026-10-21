@@ -54,7 +54,8 @@ def _position_at(schedule: Schedule, t: datetime) -> tuple[float, float]:
     """Where the ship is at ``t``, as ``(lat, lon)``.
 
     Moves along the great circle on transits and tows, holds still at
-    stations and through items without a position. Rows whose times run
+    stations, through items without a position, and through the free time
+    at the end of an item. Rows whose times run
     backwards (hand-entered actual times) give empty intervals and are
     passed over. Before departure, the first port; after the end, the last
     position.
@@ -74,7 +75,11 @@ def _position_at(schedule: Schedule, t: datetime) -> tuple[float, float]:
         if left <= t < r.arrive:
             return along(pos, a, left, r.arrive)
         if r.arrive <= t <= r.depart:
-            return along(a, r.depart_position or a, r.arrive, r.depart)
+            d = r.depart_position or a
+            busy_end = r.depart - timedelta(hours=r.idle_hours)
+            if t >= busy_end:
+                return d.lat, d.lon
+            return along(a, d, r.arrive, busy_end)
         pos = r.depart_position or a
         left = r.depart
     return pos.lat, pos.lon

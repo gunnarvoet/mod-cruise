@@ -512,6 +512,11 @@ table.fields td.group {
   opacity: 0.9;
 }
 
+.budget .seg.free,
+.swatch.free {
+  background: repeating-linear-gradient(45deg, var(--muted) 0 2px, transparent 2px 5px);
+}
+
 .budget .daylight {
   position: absolute;
   top: 0;

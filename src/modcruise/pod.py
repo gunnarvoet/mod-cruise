@@ -2,7 +2,8 @@
 
 The day runs from local midnight to local midnight plus a lookahead. Each
 scheduled item gives one row, preceded by a transit row when the ship
-steams to it. Tows give a start and an end row.
+steams to it, and by a free-time row when it waits for a fixed arrival.
+Tows give a start and an end row.
 """
 
 from dataclasses import dataclass
@@ -83,7 +84,7 @@ def plan_of_day(
 
     rows: list[PodRow] = []
     prev_depart: datetime | None = None
-    for r in schedule.rows:
+    for i, r in enumerate(schedule.rows):
         in_window = start <= r.arrive < end
         if in_window and r.distance_nm > 0 and prev_depart is not None:
             rows.append(
@@ -100,6 +101,7 @@ def plan_of_day(
                 )
             )
         item = plan.item(r.item_id)
+        busy_end = r.depart - timedelta(hours=r.idle_hours)
         if isinstance(item, Tow):
             if in_window:
                 speed = plan.params.tow.speed_kn if item.tow_speed_kn is None else item.tow_speed_kn
@@ -118,11 +120,11 @@ def plan_of_day(
                         False,
                     )
                 )
-            if start <= r.depart < end:
+            if start <= busy_end < end:
                 lat, lon = _coords(item.end, coord_format)
                 rows.append(
                     PodRow(
-                        r.depart, r.item_id, f"{r.name} end", "recover", lat, lon, "", None, False
+                        busy_end, r.item_id, f"{r.name} end", "recover", lat, lon, "", None, False
                     )
                 )
         elif in_window:
@@ -141,6 +143,23 @@ def plan_of_day(
                     depth,
                     r.work_hours,
                     False,
+                )
+            )
+        # a wait that only overlaps the window still shows, from the window start
+        if r.idle_hours > 0 and busy_end < end and r.depart > start:
+            t = max(busy_end, start)
+            nxt = schedule.rows[i + 1].name if i + 1 < len(schedule.rows) else ""
+            rows.append(
+                PodRow(
+                    time=t,
+                    item_id=None,
+                    label="free",
+                    work=f"free time before {nxt}",
+                    lat="",
+                    lon="",
+                    depth="",
+                    duration_hours=(r.depart - t).total_seconds() / 3600.0,
+                    transit=True,
                 )
             )
         prev_depart = r.depart

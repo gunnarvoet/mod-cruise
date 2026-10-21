@@ -343,3 +343,23 @@ def test_project_error_without_port():
     now = datetime(2027, 3, 1, 7, tzinfo=UTC)
     r = project(p, c, None, now, None, cfg)
     assert "port" in r["error"] and r["rows"] == []
+
+
+@pytest.mark.parametrize(
+    ("fixed_hour", "arrive", "warn"),
+    [
+        (14, "2027-03-01T14:00", None),
+        (10, "2027-03-01T12:00", "late by 2.0 h for the fixed arrival"),
+    ],
+)
+def test_transit_to_fixed_port_keeps_its_time(fixed_hour, arrive, warn):
+    fixed = datetime(2027, 3, 1, fixed_hour, tzinfo=UTC)
+    its = items()
+    p = m.Plan(items=[its[0], its[-1].model_copy(update={"arrive": fixed})])
+    c = Cursor(cfg)
+    c.inferred["p0"] = Inferred(None, T0, T0)
+    c.target_id = "p1"
+    now = datetime(2027, 3, 1, 9, tzinfo=UTC)
+    r = project(p, c, rec(now, 0.5, 0.0, 10.0), now, None, cfg)  # 30 nm at 10 kn: 12:00
+    assert r["eta"].startswith(arrive) and row(r, "p1")["arrive"].startswith(arrive)
+    assert row(r, "p1")["warnings"] == ([] if warn is None else [warn])

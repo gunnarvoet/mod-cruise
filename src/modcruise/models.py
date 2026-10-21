@@ -105,18 +105,28 @@ class _ItemBase(BaseModel):
 
 
 class Port(_ItemBase):
-    """Start or end of the cruise. The first port carries the departure time."""
+    """Start or end of the cruise. The first port carries the departure time.
+
+    ``arrive`` fixes the arrival at a later port: a plan that gets there early
+    waits at the item before it, so the leg ends at that time.
+    """
 
     kind: Literal["port"] = "port"
     position: Position
     depart: UtcDatetime | None = None
+    arrive: UtcDatetime | None = None
 
 
 class Waypoint(_ItemBase):
-    """A routing point with no work."""
+    """A routing point with no work.
+
+    A pinned waypoint is timed backward from the fixed port arrival after it,
+    through any pinned waypoints in between, so it stays close to that arrival.
+    """
 
     kind: Literal["waypoint"] = "waypoint"
     position: Position
+    pinned: bool = False
 
 
 class Station(_ItemBase):

@@ -49,7 +49,7 @@ async function load() {
       if (row.transit) tr.className = "transit";
       tr.append(
         cell(hhmm(row.time)),
-        cell(row.transit ? "→" : row.label),
+        cell(row.label),
         cell(row.work),
         cell(row.lat),
         cell(row.lon),

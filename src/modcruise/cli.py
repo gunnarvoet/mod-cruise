@@ -123,12 +123,13 @@ def _cmd_schedule(a: argparse.Namespace) -> int:
     s = c.schedule()
     print(
         f"{'arrive_utc':16} {'name':12} {'kind':8} {'dist_nm':>8} {'steam_h':>8} "
-        f"{'work_h':>7} {'depart_utc':16} warnings"
+        f"{'idle_h':>7} {'work_h':>7} {'depart_utc':16} warnings"
     )
     for r in s.rows:
         print(
             f"{_fmt_time(r.arrive):16} {r.name:12} {r.kind:8} {r.distance_nm:8.1f} "
-            f"{r.steam_hours:8.2f} {r.work_hours:7.2f} {_fmt_time(r.depart):16} "
+            f"{r.steam_hours:8.2f} {r.idle_hours:7.2f} {r.work_hours:7.2f} "
+            f"{_fmt_time(r.depart):16} "
             f"{'; '.join(r.warnings)}"
         )
     print(f"end {_fmt_time(s.end)}")

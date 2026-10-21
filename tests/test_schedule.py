@@ -194,3 +194,133 @@ def test_end_is_last_port_arrival_when_hazard_listed_last():
     last = m.Port(id="p1", name="p1", position=m.Position(lat=0, lon=0), extra_hours=2)
     s = compute_schedule(_plan(_port("p0", T0), _station("s01"), last, hz))
     assert s.end == s.rows[-1].arrive
+
+
+def _wp(id_, lat, pinned=False):
+    return m.Waypoint(id=id_, name=id_, position=m.Position(lat=lat, lon=0), pinned=pinned)
+
+
+def _end_port(id_, arrive):
+    return m.Port(id=id_, name=id_, position=m.Position(lat=0, lon=0), arrive=arrive)
+
+
+def test_fixed_port_arrival_leaves_free_time_at_previous_item():
+    fixed = T0 + timedelta(hours=30)
+    s = compute_schedule(_plan(_port("p0", T0), _station("s01"), _end_port("p1", fixed)))
+    stn, end = s.rows[1], s.rows[2]
+    assert end.arrive == fixed and s.end == fixed
+    assert stn.idle_hours == pytest.approx(30 - (2 * 6.004 + 1.45), abs=0.01)
+    assert end.idle_hours == 0 and end.warnings == []
+    # the station leaves after its work and the wait, then steams straight in
+    assert stn.depart == stn.arrive + timedelta(hours=stn.work_hours + stn.idle_hours)
+    assert stn.depart + timedelta(hours=end.steam_hours) == pytest.approx(
+        fixed, abs=timedelta(seconds=1)
+    )
+
+
+def test_rounding_along_pinned_chain_gives_no_free_time():
+    # backward and forward timing differ by microseconds; that is no wait
+    fixed = T0 + timedelta(hours=40, microseconds=1)
+    s = compute_schedule(
+        _plan(_port("p0", T0), _wp("w1", 1.0, pinned=True), _end_port("p1", fixed))
+    )
+    p0, w1, end = s.rows
+    assert p0.idle_hours > 0
+    assert w1.idle_hours == 0 and end.idle_hours == 0 and end.warnings == []
+
+
+def test_frozen_previous_item_absorbs_the_wait_in_the_leg():
+    fixed = T0 + timedelta(hours=30)
+    stn = _station("s01")
+    stn.actual = m.Actual(arrived=T0 + timedelta(hours=6), departed=T0 + timedelta(hours=8))
+    s = compute_schedule(_plan(_port("p0", T0), stn, _end_port("p1", fixed)))
+    assert s.rows[1].depart == T0 + timedelta(hours=8) and s.rows[1].idle_hours == 0
+    assert s.rows[2].arrive == fixed
+
+
+def test_fixed_port_arrival_late_warns_and_keeps_computed_time():
+    fixed = T0 + timedelta(hours=5)
+    s = compute_schedule(_plan(_port("p0", T0), _station("s01"), _end_port("p1", fixed)))
+    end = s.rows[2]
+    assert end.arrive > fixed and end.idle_hours == 0
+    assert end.warnings == ["late by 8.5 h for the fixed arrival"]
+
+
+def test_pinned_waypoints_follow_port_arrival_and_move_free_time_back():
+    fixed = T0 + timedelta(hours=40)
+    s = compute_schedule(
+        _plan(
+            _port("p0", T0),
+            _station("s01", lat=2.0),
+            _wp("w1", 1.0, pinned=True),
+            _wp("w2", 0.5, pinned=True),
+            _end_port("p1", fixed),
+        )
+    )
+    _, stn, w1, w2, end = s.rows
+    assert end.arrive == fixed and end.idle_hours == 0
+    assert w2.arrive == pytest.approx(fixed - timedelta(hours=3.002), abs=timedelta(seconds=10))
+    assert w1.arrive == pytest.approx(fixed - timedelta(hours=6.004), abs=timedelta(seconds=10))
+    assert w1.idle_hours == 0 and w2.idle_hours == 0
+    assert stn.idle_hours == pytest.approx(40 - 12.008 - stn.work_hours - 6.004 - 6.004, abs=0.01)
+    assert all(r.warnings == [] for r in s.rows)
+
+
+def test_pinned_waypoint_late_warns_on_its_own_row():
+    fixed = T0 + timedelta(hours=10)
+    s = compute_schedule(
+        _plan(
+            _port("p0", T0),
+            _station("s01", lat=2.0),
+            _wp("w1", 1.0, pinned=True),
+            _end_port("p1", fixed),
+        )
+    )
+    w1, end = s.rows[2], s.rows[3]
+    assert len(w1.warnings) == 1 and w1.warnings[0].endswith("h for the pinned time")
+    assert end.warnings[0].endswith("h for the fixed arrival")
+
+
+def test_pinned_waypoint_without_fixed_port_warns():
+    s = compute_schedule(_plan(_port("p0", T0), _wp("w1", 1.0, pinned=True), _port("p1")))
+    assert s.rows[1].warnings == ["pinned with no fixed port arrival after it"]
+    assert s.rows[1].idle_hours == 0
+
+
+def test_pinned_chain_broken_by_station():
+    fixed = T0 + timedelta(hours=40)
+    s = compute_schedule(
+        _plan(_port("p0", T0), _wp("w1", 1.0, pinned=True), _station("s01"), _end_port("p1", fixed))
+    )
+    assert s.rows[1].warnings == ["pinned, but s01 lies between it and the fixed arrival at p1"]
+    assert s.rows[3].arrive == fixed
+
+
+def test_pinned_chain_broken_by_unpinned_waypoint():
+    fixed = T0 + timedelta(hours=40)
+    s = compute_schedule(
+        _plan(
+            _port("p0", T0),
+            _wp("w1", 1.0, pinned=True),
+            _wp("w2", 0.5),
+            _end_port("p1", fixed),
+        )
+    )
+    assert s.rows[1].warnings == ["pinned, but w2 lies between it and the fixed arrival at p1"]
+
+
+def test_actual_arrival_overrides_fixed_arrival():
+    fixed = T0 + timedelta(hours=30)
+    arrived = T0 + timedelta(hours=20)
+    end = _end_port("p1", fixed)
+    end.actual = m.Actual(arrived=arrived)
+    s = compute_schedule(_plan(_port("p0", T0), _station("s01"), end))
+    assert s.rows[2].arrive == arrived and s.rows[2].idle_hours == 0
+
+
+def test_fixed_arrival_on_first_port_ignored():
+    first = _port("p0", T0)
+    first.arrive = T0 + timedelta(hours=5)
+    s = compute_schedule(_plan(first, _station("s01"), _port("p1")))
+    assert s.rows[0].arrive == T0 and s.rows[0].idle_hours == 0
+    assert s.rows[0].warnings == ["fixed arrival ignored on the first port"]

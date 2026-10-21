@@ -187,6 +187,25 @@ def test_position_moves_along_transit_and_tow():
     assert _position_at(s, t0 + 40 * h)[1] == pytest.approx(30.0)
 
 
+def test_position_holds_still_through_free_time():
+    from datetime import UTC, datetime, timedelta
+
+    from modcruise.schedule import Schedule
+    from modcruise.web.compute import _position_at
+
+    t0 = datetime(2027, 3, 1, tzinfo=UTC)
+    h = timedelta(hours=1)
+    # a tow from lon 0 to 10 over 10 h, then 10 h free at its end before a 10 h leg
+    tow = _row("tow", 0, 0, 0, 10, t0, t0 + 20 * h)
+    tow.idle_hours = 10.0
+    end = _row("port", 0, 20, 0, 20, t0 + 30 * h, t0 + 30 * h)
+    rows = [_row("port", 0, 0, 0, 0, t0, t0), tow, end]
+    s = Schedule(rows=rows, end=t0 + 30 * h, allowed_end=None, margin_hours=None)
+    assert _position_at(s, t0 + 5 * h)[1] == pytest.approx(5.0)
+    assert _position_at(s, t0 + 15 * h)[1] == pytest.approx(10.0)
+    assert _position_at(s, t0 + 25 * h)[1] == pytest.approx(15.0)
+
+
 def test_position_skips_rows_with_times_out_of_order():
     from datetime import UTC, datetime, timedelta
 

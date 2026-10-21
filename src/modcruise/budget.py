@@ -1,4 +1,4 @@
-"""Time budget of a schedule: hours steaming, working, settling, and waiting on weather."""
+"""Time budget of a schedule: hours steaming, working, settling, waiting on weather, and free."""
 
 from dataclasses import dataclass, field
 
@@ -15,6 +15,8 @@ class Budget:
     """Hours by item kind for stations, moorings, and tows, settle time removed."""
     settle_hours: float = 0.0
     weather_hours: float = 0.0
+    idle_hours: float = 0.0
+    """Free time before fixed arrivals."""
     total_hours: float = 0.0
     """From the first port's departure to the schedule end."""
 
@@ -29,6 +31,7 @@ def compute_budget(schedule: Schedule, plan: Plan) -> Budget:
     b = Budget(steam_hours=0.0)
     for r in schedule.rows:
         b.steam_hours += r.steam_hours
+        b.idle_hours += r.idle_hours
         if r.kind == "weather":
             b.weather_hours += r.work_hours
         elif r.kind in SETTLED_KINDS:

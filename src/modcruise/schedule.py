@@ -1,7 +1,10 @@
 """Schedule computation.
 
 Lays the plan's items end to end from the first port's departure. Items
-with actual times are frozen; the anchor overrides one item's departure.
+with actual times are frozen; the anchor overrides one item's departure. A
+port with a fixed arrival, and the pinned waypoints before it, are reached no
+earlier than their time: the ship waits at the item before, whose departure
+includes that free time as its ``idle_hours``.
 """
 
 from dataclasses import dataclass, field
@@ -17,9 +20,13 @@ from modcruise.models import (
     Position,
     Station,
     Tow,
+    Waypoint,
     WeatherBlock,
 )
 from modcruise.timemodel import work_hours
+
+#: Lateness against a fixed arrival below this is rounding, not a warning.
+LATE_SLACK = timedelta(minutes=1)
 
 
 class ScheduleError(ValueError):
@@ -44,6 +51,9 @@ class ScheduleRow:
     #: schedule itself.
     inferred_arrived: bool = False
     inferred_departed: bool = False
+    #: Free time at this item after its work, waiting for the fixed arrival after it.
+    #: The last ``idle_hours`` before ``depart``.
+    idle_hours: float = 0.0
 
 
 @dataclass
@@ -93,6 +103,52 @@ def _daylight_warning(
     return None
 
 
+def fixed_arrivals(plan: Plan) -> tuple[dict[str, datetime], dict[str, str]]:
+    """Fixed arrival times by item id, for later ports with ``arrive`` and the
+    pinned waypoints timed backward from them, and a warning by item id for each
+    pinned waypoint that could not be timed."""
+    first = plan.items[0] if plan.items else None
+    out: dict[str, datetime] = {}
+    notes: dict[str, str] = {}
+    nxt: datetime | None = None
+    nxt_pos: Position | None = None
+    nxt_item: Item | None = None
+    fixed_port: Port | None = None
+    for item in reversed(plan.items):
+        if isinstance(item, Hazard):
+            continue
+        t = None
+        if isinstance(item, Port) and item is not first and item.arrive is not None:
+            t = item.arrive
+            fixed_port = item
+        elif isinstance(item, Waypoint) and item.pinned:
+            if nxt is not None:
+                p = item.position
+                steam = geo.distance_nm(p.lat, p.lon, nxt_pos.lat, nxt_pos.lon)
+                steam /= plan.params.transit_speed_kn
+                t = nxt - timedelta(hours=steam + work_hours(item, plan.params))
+            elif fixed_port is not None:
+                notes[item.id] = (
+                    f"pinned, but {nxt_item.name} lies between it and "
+                    f"the fixed arrival at {fixed_port.name}"
+                )
+            else:
+                notes[item.id] = "pinned with no fixed port arrival after it"
+        if t is not None:
+            out[item.id] = t
+        nxt, nxt_pos, nxt_item = t, _positions(item)[0], item
+    return out, notes
+
+
+def late_warning(item: Item, arrive: datetime, target: datetime) -> str | None:
+    """The warning for reaching a fixed arrival or pinned time late, if more than slack."""
+    if arrive - target <= LATE_SLACK:
+        return None
+    late = (arrive - target).total_seconds() / 3600.0
+    what = "fixed arrival" if isinstance(item, Port) else "pinned time"
+    return f"late by {late:.1f} h for the {what}"
+
+
 def compute_schedule(plan: Plan, allowed_end: datetime | None = None) -> Schedule:
     """Compute arrival and departure times for every scheduled item.
 
@@ -119,6 +175,7 @@ def compute_schedule(plan: Plan, allowed_end: datetime | None = None) -> Schedul
     if first.depart is None:
         raise ScheduleError("first port has no departure time")
 
+    fixed, pin_notes = fixed_arrivals(plan)
     rows: list[ScheduleRow] = []
     cursor_time = first.depart
     cursor_pos: Position | None = first.position
@@ -158,10 +215,27 @@ def compute_schedule(plan: Plan, allowed_end: datetime | None = None) -> Schedul
             frozen = False
         else:
             arrive = planned_arrive
+            target = fixed.get(item.id)
+            if target is not None and target - arrive > LATE_SLACK:
+                # wait at the item before; one that already left absorbs it in the leg
+                prev = rows[-1]
+                if not prev.frozen:
+                    wait = target - arrive
+                    prev.idle_hours = wait.total_seconds() / 3600.0
+                    prev.depart += wait
+                arrive = target
+            elif target is not None:
+                late = late_warning(item, arrive, target)
+                if late is not None:
+                    warnings.append(late)
             depart = arrive + timedelta(hours=work)
             frozen = False
+        if item.id in pin_notes:
+            warnings.append(pin_notes[item.id])
 
         if item is first:
+            if first.arrive is not None:
+                warnings.append("fixed arrival ignored on the first port")
             arrive = first.depart
             depart = first.depart if actual.departed is None else actual.departed
         elif isinstance(item, Port) and item.depart is not None and actual.departed is None:

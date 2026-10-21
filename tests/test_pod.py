@@ -1,4 +1,6 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
 
 from modcruise import models as m
 from modcruise.pod import plan_of_day
@@ -94,3 +96,30 @@ def test_weather_block_row_has_no_position():
     rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 0.0, "decimal", 0.0)
     wx = [r for r in rows if r.label == "WX"][0]
     assert wx.work == "weather contingency" and wx.lat == "" and wx.duration_hours == 12.0
+
+
+def test_free_time_row_before_transit():
+    plan = _plan()
+    plan.items[-1].arrive = datetime(2027, 3, 2, 18, tzinfo=UTC)
+    s = compute_schedule(plan)
+    rows = plan_of_day(s, plan, date(2027, 3, 2), 12.0, "dm", 0.0)
+    labels = [r.label for r in rows]
+    k = labels.index("free")
+    assert labels[k - 1 :] == ["S01", "free", "→", "P"]
+    stn = s.rows[1]
+    assert rows[k].work == "free time before P"
+    assert rows[k].time == stn.depart - timedelta(hours=stn.idle_hours)
+    assert rows[k].duration_hours == pytest.approx(stn.idle_hours)
+    assert rows[k + 1].time == stn.depart
+
+
+def test_free_time_spanning_the_day_shows_from_its_start():
+    plan = _plan()
+    plan.items[-1].arrive = datetime(2027, 3, 5, tzinfo=UTC)
+    s = compute_schedule(plan)
+    rows = plan_of_day(s, plan, date(2027, 3, 3), 0.0, "dm", 0.0)
+    assert [r.label for r in rows] == ["free"]
+    assert rows[0].time == datetime(2027, 3, 3, tzinfo=UTC)
+    assert rows[0].duration_hours == pytest.approx(
+        (s.rows[1].depart - rows[0].time).total_seconds() / 3600
+    )

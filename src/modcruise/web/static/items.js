@@ -48,9 +48,9 @@ export function moonTitle(moon) {
 export function kindSummary(item, params) {
   switch (item.kind) {
     case "port":
-      return "port";
+      return item.arrive ? `port, fixed ${fmtTime(item.arrive)}` : "port";
     case "waypoint":
-      return "waypoint";
+      return item.pinned ? "waypoint, pinned" : "waypoint";
     case "station": {
       if (!item.work?.length) return "station";
       return item.work

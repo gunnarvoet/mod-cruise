@@ -29,7 +29,7 @@ from modcruise.models import (
     Waypoint,
     WeatherBlock,
 )
-from modcruise.schedule import ScheduleError, compute_schedule
+from modcruise.schedule import ScheduleError, compute_schedule, fixed_arrivals, late_warning
 from modcruise.web.compute import row_dict
 
 
@@ -238,7 +238,7 @@ def project(
         actual = Actual(arrived=it.actual.arrived or inf.arrived, departed=inf.departed)
         items.append(it.model_copy(update={"actual": actual}))
 
-    distance = eta = None
+    distance = eta = late = None
     anchor = plan.anchor
     if tgt is not None:
         k = next(i for i, it in enumerate(items) if it.id == tgt.id)
@@ -255,6 +255,11 @@ def project(
                 if rec.sog_kn is not None and rec.sog_kn >= config.sog_floor_kn:
                     speed = rec.sog_kn
                 eta = now + timedelta(hours=distance / speed)
+            target = fixed_arrivals(plan)[0].get(tgt.id)
+            if eta is not None and target is not None:
+                # early: the ship slows down for the fixed time; late: say so
+                late = late_warning(tgt, eta, target)
+                eta = max(eta, target)
             if eta is not None:
                 items[k] = items[k].model_copy(
                     update={"actual": Actual(arrived=eta, departed=None)}
@@ -288,6 +293,8 @@ def project(
         d["projected"] = target_index is not None and i >= target_index
         d["inferred_arrived"] = bool(inf and inf.arrived and actual.arrived is None)
         d["inferred_departed"] = bool(inf and inf.departed and actual.departed is None)
+        if late is not None and i == target_index:
+            d["warnings"].append(late)
         rows.append(d)
 
     tgt_inf = None if tgt is None else cursor.inferred.get(tgt.id)

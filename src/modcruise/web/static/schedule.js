@@ -43,6 +43,8 @@ export function renderSchedule(container, state, result, handlers, live = null) 
     head.append(el("div", {}, `ends ${fmtTime(result.end)}`, result.allowed_end ? ` · allowed ${fmtTime(result.allowed_end)}` : ""));
     const m = marginText(result);
     if (m) head.append(el("div", {}, "margin ", m));
+    const free = result.budget?.idle_hours ?? 0;
+    if (free > 0) head.append(el("div", { title: "time waiting for fixed arrivals" }, `free ${fmtHours(free)}`));
   }
   frag.append(head);
 
@@ -100,7 +102,7 @@ export function renderSchedule(container, state, result, handlers, live = null) 
       el("td", {}, item.name, warnings.length ? el("span", { class: "mark" }, hard ? " ✖" : " ⚠") : null),
       el("td", {}, kindSummary(item, plan.params), moonEl ? " " : "", moonEl),
       el("td", {}, row ? fmtHours(row.steam_hours) : ""),
-      el("td", {}, row ? fmtHours(row.work_hours) : ""),
+      el("td", { title: row?.idle_hours > 0 ? `then free ${fmtHours(row.idle_hours)} for the fixed arrival after it` : null }, row ? fmtHours(row.work_hours) : "", row?.idle_hours > 0 ? el("span", { class: "hint" }, ` +${row.idle_hours.toFixed(1)}`) : null),
       el("td", {}, row ? fmtTime(row.arrive) : "", late),
       el("td", {}, dropBtn),
     );

@@ -154,7 +154,16 @@ export function renderItemPanel(container, state, item, result, handlers, live =
     );
   }
   if (item.kind === "port") {
+    // shown on the first port only to clear a value it no longer uses
+    if (plan.items[0]?.id !== item.id || item.arrive) {
+      t.append(row("fixed arrive (UTC)", datetimeField(item.arrive, (v) => edit("arrive", (it) => (it.arrive = v)))));
+    }
     t.append(row("depart (UTC)", datetimeField(item.depart, (v) => edit("depart", (it) => (it.depart = v)))));
+  }
+  if (item.kind === "waypoint") {
+    const pin = row("pinned", checkbox(item.pinned, (v) => edit("pinned", (it) => (it.pinned = v))));
+    pin.title = "time this waypoint backward from the fixed port arrival after it";
+    t.append(pin);
   }
   if (item.kind === "station" || item.kind === "mooring") {
     const depthInput = numberField(item.depth, 1, (v) => edit("depth", (it) => {

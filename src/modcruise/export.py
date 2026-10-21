@@ -24,6 +24,7 @@ CSV_COLUMNS = [
     "depth_m",
     "distance_nm",
     "steam_hours",
+    "idle_hours",
     "arrive_utc",
     "work_hours",
     "depart_utc",
@@ -68,6 +69,7 @@ def to_csv(
                     "depth_m": "" if depth is None else f"{depth:.0f}",
                     "distance_nm": f"{r.distance_nm:.2f}",
                     "steam_hours": f"{r.steam_hours:.3f}",
+                    "idle_hours": f"{r.idle_hours:.3f}",
                     "arrive_utc": _iso(r.arrive),
                     "work_hours": f"{r.work_hours:.3f}",
                     "depart_utc": _iso(r.depart),
@@ -100,6 +102,7 @@ def to_netcdf(schedule: Schedule, plan: Plan, path: Path) -> None:
             "depth_m": ("item", depth, {"units": "m", "positive": "down"}),
             "distance_nm": ("item", _f(lambda r: r.distance_nm), {"units": "nm"}),
             "steam_hours": ("item", _f(lambda r: r.steam_hours), {"units": "h"}),
+            "idle_hours": ("item", _f(lambda r: r.idle_hours), {"units": "h"}),
             "arrive": (
                 "item",
                 np.array(
