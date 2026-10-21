@@ -608,3 +608,9 @@ html:not([data-theme="light"]) .mod-logo {
   filter: brightness(0) invert(1);
   opacity: 0.85;
 }
+
+/* the drop target after the last schedule row, visible only during a drag */
+.sched tr.drop-end { display: none; }
+.sched.dragging tr.drop-end { display: table-row; }
+.sched tr.drop-end td { text-align: center; font-style: italic; opacity: 0.7; padding: 0.4em; }
+.sched tr.drop-end.over td { outline: 1px dashed currentColor; }

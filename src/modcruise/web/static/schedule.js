@@ -15,6 +15,10 @@ const el = (tag, attrs = {}, ...children) => {
   return node;
 };
 
+// The row being dragged. Module level: a compute response can re-render the table
+// mid-drag, and the drop then lands on rows from the new render.
+let dragId = null;
+
 function marginText(result) {
   if (!result || result.margin_hours == null) return null;
   const m = result.margin_hours;
@@ -53,7 +57,6 @@ export function renderSchedule(container, state, result, handlers, live = null) 
     el("tr", {}, el("th", {}, "#"), el("th", {}, "item"), el("th", {}, "work"), el("th", {}, "steam"), el("th", {}, "dur"), el("th", {}, "arrive"), el("th", {}, "")),
   );
   let n = 0;
-  let dragId = null;
   for (const item of plan.items) {
     if (item.kind === "hazard") continue;
     const row = rowsById.get(item.id);
@@ -68,7 +71,13 @@ export function renderSchedule(container, state, result, handlers, live = null) 
     tr.addEventListener("click", (ev) => state.select(item.id, ev.shiftKey));
     tr.addEventListener("dragstart", (ev) => {
       dragId = item.id;
+      table.classList.add("dragging");
       ev.dataTransfer.effectAllowed = "move";
+    });
+    tr.addEventListener("dragend", () => {
+      dragId = null;
+      table.classList.remove("dragging");
+      for (const r of container.querySelectorAll("tr.over")) r.classList.remove("over");
     });
     tr.addEventListener("dragover", (ev) => {
       ev.preventDefault();
@@ -106,6 +115,23 @@ export function renderSchedule(container, state, result, handlers, live = null) 
     frag.append(tr);
     table.append(tr);
   }
+  // a drop target after the last row, shown only while a drag is under way
+  const dropEnd = el("tr", { class: "drop-end" }, el("td", { colspan: "7" }, "drop here to move to the end"));
+  dropEnd.addEventListener("dragover", (ev) => {
+    ev.preventDefault();
+    dropEnd.classList.add("over");
+  });
+  dropEnd.addEventListener("dragleave", () => dropEnd.classList.remove("over"));
+  dropEnd.addEventListener("drop", (ev) => {
+    ev.preventDefault();
+    dropEnd.classList.remove("over");
+    if (!dragId) return;
+    const from = dragId;
+    state.apply("reorder", (p) => {
+      p.items = reorder(p.items, from, null);
+    });
+  });
+  table.append(dropEnd);
   frag.append(table);
 
   const hazards = plan.items.filter((it) => it.kind === "hazard");
