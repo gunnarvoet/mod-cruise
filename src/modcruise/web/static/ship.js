@@ -7,6 +7,7 @@ import { attachLive, createLiveState, formatAge } from "./live.js";
 import { formatLat, formatLon } from "./geo.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
 import { installColumns } from "./columns.js";
+import { infoAnchor, itemInfo } from "./iteminfo.js";
 
 window.__errors = [];
 window.__renders = 0;
@@ -272,6 +273,7 @@ function render() {
     const item = items.get(r.item_id);
     const tr = document.createElement("tr");
     tr.dataset.id = r.item_id;
+    tr.addEventListener("click", () => openInfo(r.item_id, null));
     const done = r.frozen || r.inferred_departed;
     if (r.item_id === proj.target_id) tr.className = "cur";
     else if (done) tr.className = "done";
@@ -317,6 +319,7 @@ function render() {
     const drawResult = proj && !proj.error ? { rows: proj.rows, violations: result?.violations ?? [] } : result;
     handle.setPlan(plan, drawResult, new Set(proj?.target_id ? [proj.target_id] : []));
   }
+  refreshInfo();
   renderClock();
   $("follow").classList.toggle("on", live.follow);
   document.dispatchEvent(new CustomEvent("modcruise:render"));
@@ -403,6 +406,69 @@ for (const ev of ["dragstart", "wheel"]) {
     $("follow").classList.remove("on");
   });
 }
+
+// ----- item info ----------------------------------------------------------
+// A click on an item on the map, or on its row in the Then list, opens a popup with
+// its details. A row click also centers the map on the item, which stops follow.
+
+let infoId = null;
+
+function scheduleRow(id) {
+  const proj = live.projection;
+  const rows = proj && !proj.error ? proj.rows : (result?.rows ?? []);
+  return rows.find((r) => r.item_id === id) ?? null;
+}
+
+function infoNode(item) {
+  const info = itemInfo(item, scheduleRow(item.id), plan.params, { coords: prefs.coords, utcOffsetH: UTC_OFFSET_H });
+  const box = document.createElement("div");
+  const h = document.createElement("h4");
+  h.textContent = info.title;
+  const dl = document.createElement("dl");
+  for (const [label, text] of info.lines) {
+    const dt = document.createElement("dt");
+    dt.textContent = label;
+    const dd = document.createElement("dd");
+    dd.textContent = text;
+    dl.append(dt, dd);
+  }
+  box.append(h, dl);
+  return box;
+}
+
+// `at` is the clicked [lat, lon] for a map click, null to use the item's anchor and pan.
+function openInfo(id, at) {
+  const item = plan?.items.find((it) => it.id === id);
+  const anchor = item && (at ?? infoAnchor(item, scheduleRow(id)));
+  if (!anchor) return;
+  infoId = id;
+  handle.showPopup(anchor[0], anchor[1], infoNode(item), () => {
+    infoId = null;
+  });
+  if (!at) {
+    live.userMoved();
+    setPref("follow", "0");
+    $("follow").classList.remove("on");
+    handle.map.easeTo({ center: [anchor[1], anchor[0]] });
+  }
+}
+
+// Keeps an open popup current with the projection, and closes it when a new plan
+// version drops the item.
+function refreshInfo() {
+  if (!infoId) return;
+  const item = plan?.items.find((it) => it.id === infoId);
+  if (item) {
+    handle.setPopupContent(infoNode(item));
+  } else {
+    infoId = null;
+    handle.closePopup();
+  }
+}
+
+handle.on("select", ({ id, lngLat }) => {
+  if (id) openInfo(id, [lngLat.lat, lngLat.lng]);
+});
 
 // ----- grid value readout -----------------------------------------------
 // One request for every visible grid layer, at most five a second; the last

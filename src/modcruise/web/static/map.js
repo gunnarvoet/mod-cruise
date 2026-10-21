@@ -754,6 +754,29 @@ export function createMap(container, manifest, options = {}) {
     flyTo(lat, lon) {
       map.easeTo({ center: [lon, lat] });
     },
+    // One info popup at a time: `node` is its content; `onClose` runs when the
+    // viewer closes it with its button or a click elsewhere on the map.
+    showPopup(lat, lon, node, onClose) {
+      handle.closePopup();
+      const p = new maplibregl.Popup({ maxWidth: "320px", className: "item-popup", focusAfterOpen: false });
+      popup = p;
+      // closePopup clears `popup` first, so only the viewer's close reaches onClose
+      p.on("close", () => {
+        if (popup !== p) return;
+        popup = null;
+        onClose?.();
+      });
+      p.setLngLat([lon, lat]).setDOMContent(node).addTo(map);
+    },
+    setPopupContent(node) {
+      popup?.setDOMContent(node);
+    },
+    closePopup() {
+      const p = popup;
+      popup = null;
+      p?.remove();
+    },
   };
+  let popup = null;
   return handle;
 }
