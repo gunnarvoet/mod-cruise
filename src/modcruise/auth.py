@@ -145,7 +145,8 @@ class Sessions:
             payload, sig = token.split(".")
         except ValueError:
             return None
-        if not hmac.compare_digest(self._sign(payload), sig):
+        # bytes, because compare_digest raises TypeError on a non-ASCII str (a latin-1 cookie)
+        if not hmac.compare_digest(self._sign(payload).encode(), sig.encode()):
             return None
         try:
             padded = payload + "=" * (-len(payload) % 4)

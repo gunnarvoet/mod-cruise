@@ -148,3 +148,14 @@ def test_corrupt_users_file_rejects_instead_of_500(ship_client, ship_cruise_dir,
     with pytest.raises(tomllib.TOMLDecodeError):
         Users(ship_cruise_dir / "users.toml").add("eve", "pw")
     assert (ship_cruise_dir / "users.toml").read_bytes() == before
+
+
+def test_non_ascii_cookie_is_rejected_not_an_error(tmp_path):
+    # Starlette decodes cookies as latin-1; compare_digest raises TypeError on non-ASCII str
+    sessions = Sessions(tmp_path / "session.key")
+    now = datetime(2027, 3, 1, 10, tzinfo=UTC)
+    good = sessions.issue("t", now)
+    payload = good.split(".")[0]
+    assert sessions.parse(payload + ".éé", now) is None
+    assert sessions.verify("é.é", now) is None
+    assert sessions.parse(good, now) == ("t", now)
