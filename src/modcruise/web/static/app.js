@@ -239,7 +239,14 @@ state.on("readonly", () => banner(`Viewing v${ui.viewing} read-only. Edits are r
 state.on("change", (ev) => {
   if (ev.label === "select") {
     renderSchedule($("schedule"), state, ui.result, scheduleHandlers, live);
-    renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers, live);
+    if (ui.panelsStale && !typingPanels()) {
+      // a result arrived while a field had focus: this render covers it, so the
+      // focusout handler has nothing left to redraw
+      ui.panelsStale = false;
+      renderPanels();
+    } else {
+      renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers, live);
+    }
     handle.setPlan(state.plan, ui.result, state.selection);
     return;
   }
