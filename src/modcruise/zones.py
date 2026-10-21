@@ -11,15 +11,14 @@ from typing import Literal
 from modcruise import geo
 from modcruise.models import (
     Hazard,
-    Item,
     Mooring,
     Plan,
     Position,
     Station,
     Tow,
-    WeatherBlock,
     ZoneMode,
 )
+from modcruise.schedule import item_positions
 
 What = Literal["position", "tow", "leg"]
 
@@ -128,14 +127,6 @@ def _zone_segment_distance(z: Zone, a: Position, b: Position) -> float:
     )
 
 
-def _arrive_depart(it: Item) -> tuple[Position | None, Position | None]:
-    if isinstance(it, Tow):
-        return it.start, it.end
-    if isinstance(it, Hazard | WeatherBlock):
-        return None, None
-    return it.position, it.position
-
-
 def check_zones(plan: Plan) -> list[Violation]:
     """Find stations, tow lines, and route legs inside active zones.
 
@@ -148,7 +139,7 @@ def check_zones(plan: Plan) -> list[Violation]:
     last: tuple[int, Position] | None = None
     for k, it in enumerate(items):
         prev.append(last)
-        _, depart = _arrive_depart(it)
+        _, depart = item_positions(it)
         if depart is not None:
             last = (k, depart)
 
@@ -156,7 +147,7 @@ def check_zones(plan: Plan) -> list[Violation]:
     for z in active_zones(plan):
         for k in range(z.active_from, z.active_to):
             it = items[k]
-            arrive, _ = _arrive_depart(it)
+            arrive, _ = item_positions(it)
             if arrive is None:
                 continue
             if isinstance(it, Station | Mooring):

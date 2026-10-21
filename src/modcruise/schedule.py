@@ -5,7 +5,9 @@ with actual times are frozen; the anchor overrides one item's departure. A
 port with a fixed arrival, and the pinned waypoints before it, are reached no
 earlier than their time: the ship waits at the item before, whose departure
 includes that free time as its ``idle_hours``. An item before that has already
-left cannot wait, and the arriving row's ``leg_free_hours`` is lost under way.
+left, or whose departure is pinned (the anchor, or a mid-cruise port's honored
+``depart``), cannot wait, and the arriving row's ``leg_free_hours`` is lost under
+way. The first port is never pinned: its departure is where the plan starts.
 """
 
 from dataclasses import dataclass, field
@@ -74,7 +76,8 @@ class Schedule:
         return r.depart - timedelta(hours=r.idle_hours)
 
 
-def _positions(item: Item) -> tuple[Position | None, Position | None]:
+def item_positions(item: Item) -> tuple[Position | None, Position | None]:
+    """``(arrive, depart)`` positions of an item: a tow's ends, nothing for a hazard or block."""
     if isinstance(item, Tow):
         return item.start, item.end
     if isinstance(item, WeatherBlock | Hazard):
@@ -146,7 +149,7 @@ def fixed_arrivals(plan: Plan) -> tuple[dict[str, datetime], dict[str, str]]:
                 notes[item.id] = "pinned with no fixed port arrival after it"
         if t is not None:
             out[item.id] = t
-        nxt, nxt_pos, nxt_item = t, _positions(item)[0], item
+        nxt, nxt_pos, nxt_item = t, item_positions(item)[0], item
     return out, notes
 
 
@@ -223,7 +226,7 @@ def compute_schedule(plan: Plan, allowed_end: datetime | None = None) -> Schedul
         if isinstance(item, Hazard):
             continue
         warnings: list[str] = []
-        arrive_pos, depart_pos = _positions(item)
+        arrive_pos, depart_pos = item_positions(item)
 
         if arrive_pos is not None and cursor_pos is not None:
             distance = geo.distance_nm(

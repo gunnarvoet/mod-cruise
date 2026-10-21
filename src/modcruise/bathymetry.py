@@ -19,6 +19,9 @@ from modcruise.models import GridSpec, Mooring, Plan, Station
 
 ISOBATH_MAX_NODES = 1_000_000
 """Nodes a contour window may hold before it is subsampled, keeping the editor's view fast."""
+# Bathymetry grids are operator-configured files, so plain "y" and "x" are accepted as
+# geographic axes here. grid.LAT_NAMES (the layer reader) must not: a projected x/y
+# file dropped into layers/ has to be refused, and it adds model names like nav_lat.
 LAT_NAMES = ("lat", "latitude", "y")
 LON_NAMES = ("lon", "longitude", "x")
 

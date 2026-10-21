@@ -4,7 +4,7 @@ GeoJSON and KML coordinates are in ``lon, lat`` order.
 """
 
 import csv
-from datetime import UTC, datetime
+from datetime import UTC
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -12,6 +12,7 @@ import numpy as np
 import xarray as xr
 
 from modcruise import geo
+from modcruise.feed import iso_z
 from modcruise.models import Hazard, Mooring, Plan, Position, Station, Tow
 from modcruise.schedule import Schedule
 
@@ -32,10 +33,6 @@ CSV_COLUMNS = [
     "frozen",
     "warnings",
 ]
-
-
-def _iso(t: datetime) -> str:
-    return t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _depth(plan: Plan, item_id: str) -> float | None:
@@ -72,9 +69,9 @@ def to_csv(
                     "steam_hours": f"{r.steam_hours:.3f}",
                     "idle_hours": f"{r.idle_hours:.3f}",
                     "leg_free_hours": f"{r.leg_free_hours:.3f}",
-                    "arrive_utc": _iso(r.arrive),
+                    "arrive_utc": iso_z(r.arrive),
                     "work_hours": f"{r.work_hours:.3f}",
-                    "depart_utc": _iso(r.depart),
+                    "depart_utc": iso_z(r.depart),
                     "frozen": str(r.frozen).lower(),
                     "warnings": ";".join(r.warnings),
                 }
@@ -129,7 +126,7 @@ def to_netcdf(schedule: Schedule, plan: Plan, path: Path) -> None:
         },
         coords={"item": np.arange(n)},
         attrs={
-            "end": _iso(schedule.end),
+            "end": iso_z(schedule.end),
             "margin_hours": np.nan if schedule.margin_hours is None else schedule.margin_hours,
         },
     )
@@ -160,8 +157,8 @@ def to_geojson(schedule: Schedule, plan: Plan) -> dict:
         props: dict = {"id": it.id, "name": it.name, "kind": it.kind}
         r = by_id.get(it.id)
         if r is not None:
-            props["arrive"] = _iso(r.arrive)
-            props["depart"] = _iso(r.depart)
+            props["arrive"] = iso_z(r.arrive)
+            props["depart"] = iso_z(r.depart)
         if isinstance(it, Tow):
             geom = {"type": "LineString", "coordinates": [_coords(it.start), _coords(it.end)]}
         elif isinstance(it, Hazard):

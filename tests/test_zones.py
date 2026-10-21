@@ -124,3 +124,10 @@ def test_route_leg_through_a_hazard_line_across_the_antimeridian():
     v = check_zones(plan)
     assert [(x.item_id, x.what) for x in v] == [("s1", "leg")]
     assert v[0].distance_nm == 0.0
+
+
+def test_zones_share_the_schedule_position_helper():
+    from modcruise import schedule, zones
+
+    assert not hasattr(zones, "_arrive_depart")
+    assert zones.item_positions is schedule.item_positions

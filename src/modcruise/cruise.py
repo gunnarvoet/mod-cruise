@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from modcruise.bathymetry import Bathymetry, fill_depths
+from modcruise.feed import iso_z
 from modcruise.models import (
     CruiseConfig,
     Params,
@@ -68,7 +69,7 @@ def _toml_value(v) -> str:
     if isinstance(v, int | float):
         return repr(v)
     if isinstance(v, datetime):
-        return v.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return iso_z(v)
     if isinstance(v, str):
         escaped = (
             v.replace("\\", "\\\\")
