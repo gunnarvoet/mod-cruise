@@ -206,8 +206,9 @@ _TEX_ESCAPES = {
     "—": "---",
     "·": r"$\cdot$",
     # typographic quotes and primes, which pdflatex's T1 tables do not hold
-    "′": "'",
-    "″": "''",
+    # math primes: a text ' after a prime would pair into a closing double quote
+    "′": r"$'$",
+    "″": r"$''$",
     "‘": "`",
     "’": "'",
     "“": "``",
