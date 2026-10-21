@@ -55,21 +55,25 @@ test("apply does not mutate the previous plan", () => {
   assert.equal(before.items[0].position.lat, 1);
 });
 
-test("revertLast restores the plan and leaves the undo stack alone", () => {
+test("revertTo pops the undo stack to a depth and leaves redo alone", () => {
   const s = createState({ storage: stubStorage(), cruiseId: "c" });
-  s.load(plan());
-  s.apply("a", (p) => {
-    p.items[0].name = "A";
-  });
-  s.apply("b", (p) => {
-    p.items[0].name = "B";
-  });
-  s.revertLast();
-  assert.equal(s.plan.items[0].name, "A");
+  s.load({ meta: { version: 1 }, items: [] });
+  s.apply("a", (p) => p.items.push({ id: "a" }));
+  s.apply("b", (p) => p.items.push({ id: "b" }));
+  s.apply("c", (p) => p.items.push({ id: "c" }));
+  assert.equal(s.depth, 3);
+  const labels = [];
+  s.on("change", (ev) => labels.push(ev.label));
+  s.revertTo(1);
+  assert.deepEqual(s.plan.items.map((i) => i.id), ["a"]);
+  assert.equal(s.depth, 1);
+  assert.deepEqual(labels, ["revert"]);
+  s.revertTo(5);
+  assert.equal(s.depth, 1);
+  assert.equal(s.canRedo, false);
   assert.ok(s.canUndo);
   s.undo();
-  assert.equal(s.plan.items[0].name, "S1");
-  assert.ok(!s.canUndo);
+  assert.deepEqual(s.plan.items, []);
 });
 
 test("draft is written on apply, kept by load, cleared on demand", () => {

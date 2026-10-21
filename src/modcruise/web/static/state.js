@@ -61,6 +61,10 @@ export function createState({ storage, cruiseId }) {
     get canRedo() {
       return redoStack.length > 0;
     },
+    // The undo stack length: what revertTo takes to drop every edit after a point.
+    get depth() {
+      return undoStack.length;
+    },
     selection: new Set(),
 
     load(newPlan) {
@@ -87,11 +91,12 @@ export function createState({ storage, cruiseId }) {
       emit("change", { label });
     },
 
-    // Discard the latest apply without touching the undo stack, for an edit the
-    // server refused because of a hard zone violation.
-    revertLast() {
-      if (!undoStack.length) return;
-      plan = undoStack.pop();
+    // Discard every apply above `depth` without touching the redo stack, for an
+    // edit the server refused because of a hard zone violation, and any edit made
+    // while that compute was in flight.
+    revertTo(depth) {
+      if (undoStack.length <= depth) return;
+      while (undoStack.length > depth) plan = undoStack.pop();
       syncDraft();
       emit("change", { label: "revert" });
     },

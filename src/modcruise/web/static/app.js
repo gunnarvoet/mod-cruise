@@ -8,6 +8,7 @@ import { renderSchedule } from "./schedule.js";
 import { renderDiff, renderItemPanel, renderParams, renderVersions } from "./panels.js";
 import { destination } from "./geo.js";
 import { itemPositions, newItem } from "./items.js";
+import { freshHardViolations } from "./gate.js";
 import { renderBudget } from "./budget.js";
 import { openImportDialog } from "./importer.js";
 import { attachLive, createLiveState, isTypingIn, shouldDeferRender } from "./live.js";
@@ -205,35 +206,55 @@ function toggleTheme() {
 
 // ----- compute after every change --------------------------------------
 
-let computeSeq = 0;
+// One compute request in flight at a time. An edit made meanwhile waits in
+// `pending` and is computed when the result lands, so every result is gated
+// against the result before it and a refused edit is the one that was computed.
+// Two edits inside one round trip used to be dropped and compared out of order,
+// and the gate then reverted the wrong edit.
+let inFlight = false;
+let pending = null;
 async function recompute(label) {
-  const seq = ++computeSeq;
-  let result;
-  try {
-    result = await api.compute(state.plan);
-  } catch (e) {
-    showError(`compute: ${e.message}`);
+  if (inFlight) {
+    pending = label;
     return;
   }
-  if (seq !== computeSeq) return; // a newer edit is in flight
-  // A hard zone violation introduced by this edit refuses the edit. Imports,
-  // restores, loads, and undo never pass through this gate.
-  const gated = !["load", "saved", "undo", "redo", "revert", "select", "import", "restore", "draft"].includes(label);
-  if (gated && ui.result) {
-    const before = new Set(ui.result.violations.map((v) => v.key));
-    const fresh = result.violations.filter((v) => v.mode === "hard" && !before.has(v.key));
-    if (fresh.length) {
-      const names = fresh.map((v) => `${state.plan.items.find((i) => i.id === v.item_id)?.name ?? v.item_id} inside ${v.zone_name}`).join(", ");
-      state.revertLast();
-      banner(`Edit refused: ${names} (hard standoff).`, 4000);
+  inFlight = true;
+  const depth = state.depth; // the undo depth after the edit this request computes
+  try {
+    let result;
+    try {
+      result = await api.compute(state.plan);
+    } catch (e) {
+      showError(`compute: ${e.message}`);
       return;
     }
+    // A hard zone violation introduced by this edit refuses the edit. Imports,
+    // restores, loads, and undo never pass through this gate.
+    const gated = !["load", "saved", "undo", "redo", "revert", "select", "import", "restore", "draft"].includes(label);
+    if (gated && ui.result) {
+      const fresh = freshHardViolations(ui.result.violations, result.violations);
+      if (fresh.length) {
+        const names = fresh.map((v) => `${state.plan.items.find((i) => i.id === v.item_id)?.name ?? v.item_id} inside ${v.zone_name}`).join(", ");
+        const hadPending = pending !== null;
+        // the change event this emits lands in `pending` and recomputes the reverted plan
+        state.revertTo(depth - 1);
+        banner(`Edit refused: ${names} (hard standoff).${hadPending ? " The edit after it was undone too." : ""}`, 4000);
+        return;
+      }
+    }
+    ui.prevResult = ui.result;
+    ui.result = result;
+    const typing = typingPanels();
+    if (typing) ui.panelsStale = true;
+    renderAll({ skipPanels: typing });
+  } finally {
+    inFlight = false;
+    if (pending !== null) {
+      const next = pending;
+      pending = null;
+      recompute(next);
+    }
   }
-  ui.prevResult = ui.result;
-  ui.result = result;
-  const typing = typingPanels();
-  if (typing) ui.panelsStale = true;
-  renderAll({ skipPanels: typing });
 }
 
 state.on("readonly", () => banner(`Viewing v${ui.viewing} read-only. Edits are refused.`, 0, [["back to current", () => loadCurrent()]]));
