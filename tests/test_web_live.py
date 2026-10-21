@@ -472,12 +472,15 @@ async def test_loop_replay_retries_after_an_exception_and_after_the_end(ship_cru
     cruise = Cruise.open(ship_cruise_dir)
     feed_cfg = cruise.config.feed.model_copy(update={"loop": True})
     attempts = []
+    third = asyncio.Event()
 
     async def one_then_done():
         yield rec(datetime(2027, 3, 1, 10, tzinfo=UTC), 32.5, -16.9, 9.0)
 
     def factory():
         attempts.append(1)
+        if len(attempts) >= 3:
+            third.set()
         if len(attempts) == 1:
             raise OSError("file vanished")
         return one_then_done()
@@ -490,8 +493,11 @@ async def test_loop_replay_retries_after_an_exception_and_after_the_end(ship_cru
         factory,
         retry_s=0.01,
     )
-    with pytest.raises(asyncio.TimeoutError):
-        await asyncio.wait_for(live._consume(), 0.2)  # never returns: a loop replay restarts
+    task = asyncio.ensure_future(live._consume())  # never returns: a loop replay restarts
+    await asyncio.wait_for(third.wait(), 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
     assert len(attempts) >= 3
     assert live.feed_error == "feed ended"
     assert live.record is not None and live.record.lat == 32.5
