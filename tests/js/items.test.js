@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fmtClock, insertAfterSelection, lineCollection, nextName, removeItems, reorder } from "../../src/modcruise/web/static/items.js";
+import { fmtClock, fmtTime, insertAfterSelection, kindSummary, lineCollection, newItem, nextName, removeItems, reorder } from "../../src/modcruise/web/static/items.js";
 
 const items = () => [{ id: "a" }, { id: "b" }, { id: "c" }];
 
@@ -56,4 +56,36 @@ test("nextName escapes a prefix with regex metacharacters", () => {
   const plan = { items: [{ name: "S(01" }, { name: "S(07" }, { name: "SX03" }] };
   assert.equal(nextName(plan, "S("), "S(08");
   assert.equal(nextName(plan, "S"), "S01");
+});
+
+test("kindSummary names the work of each kind", () => {
+  const params = { ctd: { bottom_altitude_m: 10 }, micro: { profiles: 3 } };
+  assert.equal(kindSummary({ kind: "port" }, params), "port");
+  assert.equal(kindSummary({ kind: "port", arrive: "2027-03-05T08:00:00Z" }, params), `port, fixed ${fmtTime("2027-03-05T08:00:00Z")}`);
+  assert.equal(kindSummary({ kind: "waypoint", pinned: true }, params), "waypoint, pinned");
+  assert.equal(kindSummary({ kind: "station", work: [] }, params), "station");
+  assert.equal(kindSummary({ kind: "station", depth: 1100, work: [{ kind: "ctd" }] }, params), "CTD 1090 m");
+  assert.equal(kindSummary({ kind: "station", depth: 1100, work: [{ kind: "ctd", cast_depth: 500 }] }, params), "CTD 500 m");
+  assert.equal(kindSummary({ kind: "station", work: [{ kind: "ctd" }] }, params), "CTD");
+  assert.equal(kindSummary({ kind: "station", work: [{ kind: "micro" }, { kind: "custom", label: "net" }, { kind: "custom" }] }, params), "micro 3, custom: net, custom");
+  assert.equal(kindSummary({ kind: "mooring", action: "recover" }, params), "mooring recover");
+  assert.equal(kindSummary({ kind: "tow", tow_speed_kn: 4 }, params), "tow @ 4 kn");
+  assert.equal(kindSummary({ kind: "tow" }, params), "tow");
+  assert.equal(kindSummary({ kind: "weather", hours: 12 }, params), "weather 12 h");
+  assert.equal(kindSummary({ kind: "hazard", points: [{}, {}] }, params), "hazard (2 pt)");
+});
+
+test("newItem builds the fields the library requires per kind", () => {
+  const base = newItem("waypoint", "W01", 32.5, -16.9);
+  assert.equal(typeof base.id, "string");
+  assert.deepEqual({ ...base, id: "x" }, { id: "x", name: "W01", kind: "waypoint", priority: "essential", daylight_only: false, extra_hours: 0, note: "", actual: { arrived: null, departed: null }, position: { lat: 32.5, lon: -16.9 } });
+  assert.equal(newItem("port", "P", 0, 0).depart, null);
+  assert.deepEqual(newItem("station", "S", 0, 0).work, [{ kind: "ctd", cast_depth: null, bottles: null, profiles: null, hours: null, label: "" }]);
+  const m = newItem("mooring", "M1", 0, 0);
+  assert.equal(m.action, "deploy");
+  assert.equal(m.mooring_id, "M1");
+  assert.deepEqual(newItem("tow", "T", 1, 2).end, { lat: 1, lon: 2.1 });
+  assert.equal(newItem("weather", "WX", 0, 0).hours, 12);
+  assert.deepEqual(newItem("hazard", "H", 1, 2).points, [{ lat: 1, lon: 2 }]);
+  assert.throws(() => newItem("plane", "x", 0, 0), /unknown kind/);
 });
