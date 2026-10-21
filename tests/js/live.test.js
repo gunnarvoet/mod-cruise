@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { createLiveState, createTrackBuffer, shouldDeferRender } from "../../src/modcruise/web/static/live.js";
+import { createLiveState, createTrackBuffer, isTypingIn, shouldDeferRender } from "../../src/modcruise/web/static/live.js";
 
 const REC = { time: "2025-10-26T14:32:07Z", lat: 32, lon: -16, sog_kn: 9.8, cog: 284.5, heading: 285, depth_m: null, source: "underway:x.gps" };
 
@@ -101,4 +101,19 @@ test("renders are deferred while a field in the panel has focus", () => {
 test("wall clock before the first event", () => {
   const live = createLiveState({ wall: () => Date.UTC(2026, 10, 15, 12, 0, 0) });
   assert.equal(live.nowIso(), "2026-11-15T12:00:00Z");
+});
+
+test("only text entry defers a render, not a focused button", () => {
+  const panel = { contains: (el) => Boolean(el && el.inPanel) };
+  const text = { inPanel: true, tagName: "INPUT", type: "text" };
+  const button = { inPanel: true, tagName: "BUTTON" };
+  const check = { inPanel: true, tagName: "INPUT", type: "checkbox" };
+  const area = { inPanel: true, tagName: "TEXTAREA" };
+  const outside = { inPanel: false, tagName: "INPUT", type: "text" };
+  assert.equal(isTypingIn(text, [panel]), true);
+  assert.equal(isTypingIn(area, [panel]), true);
+  assert.equal(isTypingIn(button, [panel]), false);
+  assert.equal(isTypingIn(check, [panel]), false);
+  assert.equal(isTypingIn(outside, [panel]), false);
+  assert.equal(isTypingIn(null, [panel]), false);
 });

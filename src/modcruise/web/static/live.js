@@ -162,6 +162,16 @@ export function shouldDeferRender(active, containers) {
   return containers.some((c) => c && c.contains(active));
 }
 
+// True while text is being entered inside one of the containers. A focused button or
+// checkbox does not count: its action wants the fresh render.
+const NOT_TEXT_INPUT = new Set(["button", "submit", "checkbox", "radio"]);
+export function isTypingIn(active, containers) {
+  if (!shouldDeferRender(active, containers)) return false;
+  const tag = active.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  return tag === "INPUT" && !NOT_TEXT_INPUT.has(active.type);
+}
+
 export function formatAge(seconds) {
   if (seconds == null) return "";
   if (seconds < 60) return `${Math.max(0, Math.round(seconds))} s`;

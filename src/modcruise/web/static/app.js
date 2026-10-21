@@ -10,7 +10,7 @@ import { destination } from "./geo.js";
 import { itemPositions, newItem } from "./items.js";
 import { renderBudget } from "./budget.js";
 import { openImportDialog } from "./importer.js";
-import { attachLive, createLiveState, shouldDeferRender } from "./live.js";
+import { attachLive, createLiveState, isTypingIn, shouldDeferRender } from "./live.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
 import { installColumns } from "./columns.js";
 
@@ -75,11 +75,12 @@ function selectedItem() {
   return id ? state.plan.items.find((it) => it.id === id) : null;
 }
 
-function renderAll() {
+// skipPanels leaves the item and params panels alone while a field in them is being
+// typed; renderStalePanels draws them once the focus has left.
+function renderAll({ skipPanels = false } = {}) {
   renderSchedule($("schedule"), state, ui.result, scheduleHandlers, live);
-  renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers, live);
+  if (!skipPanels) renderPanels();
   renderDiff($("diff-panel"), state.plan, ui.comparePlan, ui.compare);
-  renderParams($("params-panel"), state, ui);
   if (ui.budgetOpen) renderBudget($("strip"), ui.result, () => scheduleHandlers.toggleBudget());
   renderVersions($("versions-panel"), cruise, ui, versionHandlers);
   renderActions();
@@ -93,6 +94,20 @@ function renderAll() {
   }
   document.dispatchEvent(new CustomEvent("modcruise:render"));
 }
+
+function renderPanels() {
+  renderItemPanel($("item-panel"), state, selectedItem(), ui.result, panelHandlers, live);
+  renderParams($("params-panel"), state, ui);
+}
+
+const typingPanels = () => isTypingIn(document.activeElement, [$("item-panel"), $("params-panel")]);
+function renderStalePanels() {
+  if (!ui.panelsStale || typingPanels()) return;
+  ui.panelsStale = false;
+  renderPanels();
+}
+// focus moves before focusout settles, so look after the browser has done so
+document.addEventListener("focusout", () => setTimeout(renderStalePanels, 0));
 
 // The ship page is the root in ship mode; unsaved edits stay in the browser draft.
 const shipMode = cruise.config.mode === "ship";
@@ -216,7 +231,9 @@ async function recompute(label) {
   }
   ui.prevResult = ui.result;
   ui.result = result;
-  renderAll();
+  const typing = typingPanels();
+  if (typing) ui.panelsStale = true;
+  renderAll({ skipPanels: typing });
 }
 
 state.on("readonly", () => banner(`Viewing v${ui.viewing} read-only. Edits are refused.`, 0, [["back to current", () => loadCurrent()]]));
