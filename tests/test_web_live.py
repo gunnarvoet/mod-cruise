@@ -461,3 +461,37 @@ def test_arrival_into_the_first_port_is_not_a_departure(fake_live, ship_cruise_d
         fake_live.clock.set_now(t)
         fake_live.on_record(rec(t, 0.2 + k / 600, 0.2, 9.0), t)
     assert fake_live.cursor.inferred["p0"].departed == sailed
+
+
+async def test_loop_replay_retries_after_an_exception_and_after_the_end(ship_cruise_dir):
+    import asyncio
+
+    from modcruise.cruise import Cruise
+    from modcruise.web.live_state import FakeClock, LiveState
+
+    cruise = Cruise.open(ship_cruise_dir)
+    feed_cfg = cruise.config.feed.model_copy(update={"loop": True})
+    attempts = []
+
+    async def one_then_done():
+        yield rec(datetime(2027, 3, 1, 10, tzinfo=UTC), 32.5, -16.9, 9.0)
+
+    def factory():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise OSError("file vanished")
+        return one_then_done()
+
+    live = LiveState(
+        cruise,
+        cruise.config.projection,
+        feed_cfg,
+        FakeClock(datetime(2027, 3, 1, 10, tzinfo=UTC)),
+        factory,
+        retry_s=0.01,
+    )
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(live._consume(), 0.2)  # never returns: a loop replay restarts
+    assert len(attempts) >= 3
+    assert live.feed_error == "feed ended"
+    assert live.record is not None and live.record.lat == 32.5
