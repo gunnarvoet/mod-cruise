@@ -8,7 +8,7 @@ import { renderSchedule } from "./schedule.js";
 import { renderDiff, renderItemPanel, renderParams, renderVersions } from "./panels.js";
 import { destination } from "./geo.js";
 import { itemPositions, newItem } from "./items.js";
-import { freshHardViolations } from "./gate.js";
+import { createComputeQueue } from "./gate.js";
 import { renderBudget } from "./budget.js";
 import { openImportDialog } from "./importer.js";
 import { attachLive, createLiveState, isTypingIn, shouldDeferRender } from "./live.js";
@@ -206,57 +206,35 @@ function toggleTheme() {
 
 // ----- compute after every change --------------------------------------
 
-// One compute request in flight at a time. An edit made meanwhile waits in
-// `pending` and is computed when the result lands, so every result is gated
-// against the result before it and a refused edit is the one that was computed.
-// Two edits inside one round trip used to be dropped and compared out of order,
-// and the gate then reverted the wrong edit.
-let inFlight = false;
-let pending = null;
-async function recompute(label) {
-  if (inFlight) {
-    pending = label;
-    return;
-  }
-  inFlight = true;
-  const depth = state.depth; // the undo depth after the edit this request computes
-  const generation = state.generation; // a load or save meanwhile makes `depth` meaningless
-  try {
-    let result;
-    try {
-      result = await api.compute(state.plan);
-    } catch (e) {
-      showError(`compute: ${e.message}`);
-      return;
-    }
-    // A hard zone violation introduced by this edit refuses the edit. Imports,
-    // restores, loads, and undo never pass through this gate.
-    const gated = !["load", "saved", "undo", "redo", "revert", "select", "import", "restore", "draft"].includes(label);
-    if (gated && ui.result && state.generation === generation) {
-      const fresh = freshHardViolations(ui.result.violations, result.violations);
-      if (fresh.length) {
-        const names = fresh.map((v) => `${state.plan.items.find((i) => i.id === v.item_id)?.name ?? v.item_id} inside ${v.zone_name}`).join(", ");
-        const more = state.depth > depth; // an edit was applied while this one computed
-        // the change event this emits lands in `pending` and recomputes the reverted plan
-        state.revertTo(depth - 1);
-        banner(`Edit refused: ${names} (hard standoff).${more ? " The edit after it was undone too." : ""}`, 4000);
-        return;
-      }
-    }
+// Labels that never pass the hard-zone gate: imports, restores, loads, and undo.
+const UNGATED = ["load", "saved", "undo", "redo", "revert", "select", "import", "restore", "draft"];
+
+// The compute queue: one request in flight, the next edit waits (gate.js has the rules
+// and the node tests). The callbacks here are the DOM side of each outcome.
+const queue = createComputeQueue({
+  compute: (plan) => api.compute(plan),
+  snapshot: () => ({ plan: state.plan, depth: state.depth, generation: state.generation }),
+  isGated: (label) => !UNGATED.includes(label),
+  baseline: () => ui.result?.violations ?? null,
+  onResult(result, { superseded }) {
     ui.prevResult = ui.result;
     ui.result = result;
+    if (superseded) return; // a newer plan is about to compute: its result is the one to draw
     const typing = typingPanels();
     if (typing) ui.panelsStale = true;
     renderAll({ skipPanels: typing });
-  } finally {
-    inFlight = false;
-    if (pending !== null) {
-      const next = pending;
-      pending = null;
-      recompute(next);
-    }
-  }
-}
+  },
+  onRefused({ fresh, depth, more }) {
+    // the change event this emits lands in the queue and recomputes the reverted plan
+    state.revertTo(depth - 1);
+    // names from the reverted plan: the pre-edit names; an item the edit added is gone
+    // and reads as its id
+    const names = [...new Set(fresh.map((v) => `${state.plan.items.find((i) => i.id === v.item_id)?.name ?? v.item_id} inside ${v.zone_name}`))].join(", ");
+    banner(`Edit refused: ${names} (hard standoff).${more ? " The edit after it was undone too." : ""}`, 4000);
+  },
+  onError: (e) => showError(`compute: ${e.message}`),
+});
+const recompute = (label) => queue.run(label);
 
 state.on("readonly", () => banner(`Viewing v${ui.viewing} read-only. Edits are refused.`, 0, [["back to current", () => loadCurrent()]]));
 

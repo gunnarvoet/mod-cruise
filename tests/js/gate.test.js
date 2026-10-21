@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { freshHardViolations } from "../../src/modcruise/web/static/gate.js";
+import { createComputeQueue, freshHardViolations } from "../../src/modcruise/web/static/gate.js";
 
 const v = (key, mode) => ({ key, mode, item_id: key.split(":")[0], zone_name: "cable" });
 
@@ -15,4 +15,102 @@ test("fresh hard violations are the hard keys not in the baseline", () => {
 
 test("no baseline refuses nothing", () => {
   assert.deepEqual(freshHardViolations(null, [v("s1:cable", "hard")]), []);
+});
+
+// a compute whose promises the test settles by hand, in order
+function harness({ gated = () => true } = {}) {
+  const pendingComputes = [];
+  const events = [];
+  let depth = 1;
+  let generation = 0;
+  let baseline = [];
+  const q = createComputeQueue({
+    compute: (plan) => new Promise((resolve, reject) => pendingComputes.push({ plan, resolve, reject })),
+    snapshot: () => ({ plan: { depth }, depth, generation }),
+    isGated: gated,
+    baseline: () => baseline,
+    onResult: (result, info) => {
+      baseline = result.violations;
+      events.push(["result", result.id, info.superseded]);
+    },
+    onRefused: (info) => {
+      events.push(["refused", info.fresh.map((x) => x.key), info.depth, info.more]);
+      depth = info.depth - 1;
+      q.run("revert"); // what state.revertTo's change event does
+    },
+    onError: (e) => events.push(["error", e.message]),
+  });
+  const settle = (id, violations = []) => pendingComputes.shift().resolve({ id, violations });
+  const fail = (msg) => pendingComputes.shift().reject(new Error(msg));
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  return { q, events, settle, fail, tick, pendingComputes, edit: () => (depth += 1), bump: () => (generation += 1) };
+}
+
+test("a burst: the second edit waits and computes after the first result", async () => {
+  const h = harness();
+  h.q.run("a");
+  h.edit();
+  h.q.run("b");
+  assert.equal(h.pendingComputes.length, 1);
+  assert.equal(h.q.pending, "b");
+  h.settle("A");
+  await h.tick();
+  assert.deepEqual(h.events, [["result", "A", true]]);
+  assert.equal(h.pendingComputes.length, 1);
+  h.settle("B");
+  await h.tick();
+  assert.deepEqual(h.events.at(-1), ["result", "B", false]);
+  assert.equal(h.q.inFlight, false);
+});
+
+test("an error runs the pending label", async () => {
+  const h = harness();
+  h.q.run("a");
+  h.q.run("b");
+  h.fail("boom");
+  await h.tick();
+  assert.deepEqual(h.events, [["error", "boom"]]);
+  assert.equal(h.pendingComputes.length, 1);
+});
+
+test("a refusal reverts to the request depth, reports a later edit, and queues the revert once", async () => {
+  const h = harness();
+  h.q.run("a"); // depth 1
+  h.edit(); // depth 2, made while a computes
+  h.q.run("b");
+  h.settle("A", [v("s1:cable", "hard")]);
+  await h.tick();
+  assert.deepEqual(h.events, [["refused", ["s1:cable"], 1, true]]);
+  assert.equal(h.pendingComputes.length, 1); // the revert compute, not b's
+  h.settle("R");
+  await h.tick();
+  assert.deepEqual(h.events.at(-1), ["result", "R", false]);
+  assert.equal(h.pendingComputes.length, 0);
+});
+
+test("an ungated pending label is kept under a later gated one, a gated one is replaced", async () => {
+  const h = harness({ gated: (l) => l !== "undo" });
+  h.q.run("a");
+  h.q.run("undo");
+  h.q.run("rename");
+  assert.equal(h.q.pending, "undo");
+  h.settle("A");
+  await h.tick();
+  h.settle("U", [v("s1:cable", "hard")]); // not gated: no refusal
+  await h.tick();
+  assert.deepEqual(h.events.at(-1), ["result", "U", false]);
+  const g = harness();
+  g.q.run("a");
+  g.q.run("b");
+  g.q.run("c");
+  assert.equal(g.q.pending, "c");
+});
+
+test("a moved generation skips the gate", async () => {
+  const h = harness();
+  h.q.run("a");
+  h.bump(); // a load or save landed during the compute
+  h.settle("A", [v("s1:cable", "hard")]);
+  await h.tick();
+  assert.deepEqual(h.events, [["result", "A", false]]);
 });
