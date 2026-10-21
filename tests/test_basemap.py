@@ -377,3 +377,17 @@ def test_box_window_from_a_global_grid_has_no_seam_at_180(grid_file_global, tmp_
     assert w.lon[-1] == pytest.approx(180.0)  # the -180 node, wrapped to the east
     assert not np.isnan(sample(w, np.array([0.0]), np.array([179.9]))[0, 0])
     assert sample(w, np.array([0.0]), np.array([179.9]))[0, 0] == pytest.approx(-3000.0)
+
+
+def test_all_nodata_tile_renders_as_nodata(tmp_path):
+    lat = np.arange(-90.0, 91.0, 10.0)
+    lon = np.arange(-180.0, 180.0, 10.0)
+    z = np.full((lat.size, lon.size), -3000.0)
+    z[lat > 60, :] = np.nan  # an ocean-only product: no values over the Arctic land
+    p = tmp_path / "g.nc"
+    xr.Dataset({"z": (("lat", "lon"), z)}, coords={"lat": lat, "lon": lon}).to_netcdf(p)
+    b = Bathymetry.from_specs([GridSpec(name="g", path=p, global_=True)], root=tmp_path)
+    (x, y) = tiles_for_box([10.0, 10.0, 80.0, 80.0], 3)[0]
+    tile = render_tile(b, 3, x, y, regional=False)
+    assert np.isnan(tile).all()
+    assert (encode_terrain_rgb(tile) == encode_terrain_rgb(np.array([[np.nan]]))[0, 0]).all()

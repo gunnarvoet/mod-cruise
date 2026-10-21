@@ -335,12 +335,8 @@ def render_tile(
     """Elevation ``(256, 256)`` of one tile, north row first.
 
     With ``regional`` the finest grid with a value wins per pixel and the
-    global grid fills the rest; without it only the global grid is sampled.
-
-    Raises
-    ------
-    ValueError
-        When no grid has a value anywhere in the tile.
+    global grid fills the rest; without it only the global grid is sampled. A
+    tile no grid has values in comes back all NaN, which encodes as nodata.
     """
     if cache is None:
         cache = _cache_for_tile(bathy, z, x, y, regional)
@@ -354,8 +350,6 @@ def render_tile(
         if not hole.any():
             break
         out[hole] = sample(w, lats, lons)[hole]
-    if np.isnan(out).all():
-        raise ValueError(f"tile {z}/{x}/{y}: no grid covers it")
     return out
 
 
