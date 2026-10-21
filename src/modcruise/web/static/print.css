@@ -72,6 +72,18 @@ tr.transit td {
   color: #666;
 }
 
+tr.has-note td {
+  border-bottom: none;
+}
+
+tr.item-note td {
+  padding-top: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  white-space: pre-wrap;
+  color: #333;
+}
+
 .note {
   font-size: 12px;
   margin-top: 12px;

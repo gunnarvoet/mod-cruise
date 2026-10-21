@@ -1,9 +1,11 @@
 // The printable plan of the day: fetches /api/pod for the chosen day and
-// coordinate format, renders the table, saves the notes on blur.
+// coordinate format, renders the table, saves the notes on blur. Item notes
+// show as a line under their row when toggled on.
 
 const params = new URLSearchParams(window.location.search);
 let day = params.get("day") || new Date().toISOString().slice(0, 10);
 let coords = params.get("coords") || "dm";
+let itemNotes = params.get("notes") === "1";
 
 const dayInput = document.getElementById("day");
 const tbody = document.querySelector("#table tbody");
@@ -25,7 +27,8 @@ async function load() {
   for (const b of document.querySelectorAll("[data-coords]")) {
     b.classList.toggle("on", b.dataset.coords === coords);
   }
-  history.replaceState(null, "", `?day=${day}&coords=${coords}`);
+  document.getElementById("item-notes").classList.toggle("on", itemNotes);
+  history.replaceState(null, "", `?day=${day}&coords=${coords}${itemNotes ? "&notes=1" : ""}`);
   const r = await fetch(`/api/pod?day=${day}&coords=${coords}`);
   if (!r.ok) {
     document.getElementById("meta").textContent = `cannot build the plan: ${await r.text()}`;
@@ -44,7 +47,7 @@ async function load() {
     (h.saved_at ? ` (${hhmm(h.saved_at)} UTC)` : "") +
     ` · times UTC · ${offText}`;
   tbody.replaceChildren(
-    ...data.rows.map((row) => {
+    ...data.rows.flatMap((row) => {
       const tr = document.createElement("tr");
       if (row.transit) tr.className = "transit";
       tr.append(
@@ -56,7 +59,14 @@ async function load() {
         cell(row.depth),
         cell(row.duration_hours == null ? "" : `${row.duration_hours.toFixed(1)} h`),
       );
-      return tr;
+      if (!itemNotes || !row.note) return [tr];
+      tr.classList.add("has-note");
+      const noteTr = document.createElement("tr");
+      noteTr.className = "item-note";
+      const td = cell(row.note);
+      noteTr.append(cell(""), td);
+      td.colSpan = 6;
+      return [tr, noteTr];
     }),
   );
   notes.value = data.notes || "";
@@ -80,6 +90,10 @@ notes.addEventListener("blur", async () => {
     body: JSON.stringify({ day, notes: notes.value }),
   });
   document.getElementById("notes-print").textContent = notes.value;
+});
+document.getElementById("item-notes").addEventListener("click", () => {
+  itemNotes = !itemNotes;
+  load();
 });
 document.getElementById("print").addEventListener("click", () => window.print());
 

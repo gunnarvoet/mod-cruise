@@ -43,6 +43,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--day", type=date.fromisoformat, required=True)
     s.add_argument("--coords", choices=["dm", "decimal"], default="dm")
     s.add_argument("--lookahead", type=float, default=None, help="hours past midnight")
+    s.add_argument("--notes", action="store_true", help="print item notes under their rows")
 
     s = sub.add_parser("versions", help="list saved plan versions")
     s.add_argument("dir", type=Path)
@@ -173,6 +174,9 @@ def _cmd_pod(a: argparse.Namespace) -> int:
             f"{_fmt_time(r.time):16} {r.label:12} {r.work:28} {r.lat:14} {r.lon:15} "
             f"{r.depth:8} {dur:>6}"
         )
+        if a.notes and r.note:
+            for line in r.note.splitlines():
+                print(f"{'':16} {line}")
     return 0
 
 

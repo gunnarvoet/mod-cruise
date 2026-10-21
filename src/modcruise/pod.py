@@ -3,7 +3,8 @@
 The day runs from local midnight to local midnight plus a lookahead. Each
 scheduled item gives one row, preceded by a transit row when the ship
 steams to it, and by a free-time row when it waits for a fixed arrival.
-Tows give a start and an end row.
+Tows give a start and an end row. Item rows carry the item's note; a tow
+carries it on its start row only.
 """
 
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ class PodRow:
     depth: str
     duration_hours: float | None
     transit: bool
+    note: str = ""
 
 
 def _work_text(plan: Plan, item_id: str) -> str:
@@ -118,6 +120,7 @@ def plan_of_day(
                         "",
                         r.work_hours,
                         False,
+                        item.note,
                     )
                 )
             if start <= busy_end < end:
@@ -143,6 +146,7 @@ def plan_of_day(
                     depth,
                     r.work_hours,
                     False,
+                    item.note,
                 )
             )
         # a wait that only overlaps the window still shows, from the window start

@@ -66,6 +66,17 @@ def test_pod_prints_table(tmp_path, capsys):
     assert "01° 00.00' N" in capsys.readouterr().out
 
 
+def test_pod_notes_flag_prints_item_note(tmp_path, capsys):
+    c = _seed(tmp_path / "c")
+    plan = c.plan
+    plan.items[1].note = "check the winch"
+    c.save(plan, author="gv", message="note")
+    assert main(["pod", str(tmp_path / "c"), "--day", "2027-03-01"]) == 0
+    assert "check the winch" not in capsys.readouterr().out
+    assert main(["pod", str(tmp_path / "c"), "--day", "2027-03-01", "--notes"]) == 0
+    assert "check the winch" in capsys.readouterr().out
+
+
 def test_versions_lists_two(tmp_path, capsys):
     _seed(tmp_path / "c")
     assert main(["versions", str(tmp_path / "c")]) == 0

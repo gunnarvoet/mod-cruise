@@ -123,3 +123,34 @@ def test_free_time_spanning_the_day_shows_from_its_start():
     assert rows[0].duration_hours == pytest.approx(
         (s.rows[1].depart - rows[0].time).total_seconds() / 3600
     )
+
+
+def test_item_note_on_item_row_only():
+    plan = _plan()
+    plan.items[1].note = "check the winch"
+    rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 12.0, "dm", -1.0)
+    assert [r.note for r in rows] == ["", "check the winch", "", ""]
+
+
+def test_tow_note_on_start_row():
+    plan = m.Plan(
+        items=[
+            m.Port(
+                id="p0",
+                name="P",
+                position=m.Position(lat=0, lon=0),
+                depart=datetime(2027, 3, 2, 8, tzinfo=UTC),
+            ),
+            m.Tow(
+                id="t1",
+                name="T1",
+                start=m.Position(lat=1, lon=0),
+                end=m.Position(lat=1, lon=1),
+                note="slow turns",
+            ),
+            m.Port(id="p1", name="P", position=m.Position(lat=0, lon=0)),
+        ]
+    )
+    rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 24.0, "decimal", 0.0)
+    notes = {r.label: r.note for r in rows}
+    assert notes["T1 start"] == "slow turns" and notes["T1 end"] == ""
