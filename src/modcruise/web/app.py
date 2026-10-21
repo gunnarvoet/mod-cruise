@@ -184,9 +184,17 @@ def create_app(cruise_dir: Path) -> FastAPI:
         token = request.cookies.get(COOKIE)
         if not token:
             return None
-        name = sessions.verify(token, datetime.now(UTC))
-        # a removed account ends its sessions; users.toml is a few lines, read per request
-        if name is not None and name not in users.names():
+        parsed = sessions.parse(token, datetime.now(UTC))
+        if parsed is None:
+            return None
+        name, issued = parsed
+        # a removed account ends its sessions, and so does removing and re-adding one (the
+        # password reset path): tokens from before the account was created are stale.
+        # users.toml is a few lines, read per request.
+        if name not in users.names():
+            return None
+        created = users.created(name)
+        if created is not None and issued < created:
             return None
         return name
 

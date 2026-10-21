@@ -83,6 +83,13 @@ class Users:
                 return verify_password(password, u["hash"])
         return False
 
+    def created(self, name: str) -> datetime | None:
+        """When the account was added, or None when the name is unknown or undated."""
+        for u in self._load():
+            if u["name"] == name:
+                return parse_iso(u["created"]) if "created" in u else None
+        return None
+
 
 class Sessions:
     """Signed session tokens with a secret in ``secret_path`` (created with mode 600)."""
@@ -105,6 +112,11 @@ class Sessions:
 
     def verify(self, token: str, now: datetime) -> str | None:
         """The user name when the signature holds and the token is younger than ``max_age_s``."""
+        parsed = self.parse(token, now)
+        return None if parsed is None else parsed[0]
+
+    def parse(self, token: str, now: datetime) -> tuple[str, datetime] | None:
+        """``(name, issued)`` of a valid token, else None. Same checks as ``verify``."""
         try:
             payload, sig = token.split(".")
         except ValueError:
@@ -113,10 +125,11 @@ class Sessions:
             return None
         try:
             padded = payload + "=" * (-len(payload) % 4)
-            name, issued = base64.urlsafe_b64decode(padded).decode().split("|")
-            age = (now - parse_iso(issued)).total_seconds()
+            name, issued_s = base64.urlsafe_b64decode(padded).decode().split("|")
+            issued = parse_iso(issued_s)
+            age = (now - issued).total_seconds()
         except (ValueError, UnicodeDecodeError):
             return None
         if age < 0 or age > self.max_age_s:
             return None
-        return name
+        return name, issued

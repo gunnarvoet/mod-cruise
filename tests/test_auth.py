@@ -117,3 +117,18 @@ def test_removed_user_loses_access_without_a_new_key(ship_client, ship_cruise_di
     assert ship_client.post("/api/plan/save", json=body).status_code == 401
     assert ship_client.get("/edit", follow_redirects=False).status_code == 303
     assert ship_client.get("/api/plan").status_code == 200  # reads stay open
+
+
+def test_sessions_issued_before_the_account_was_created_are_rejected(
+    ship_client, ship_cruise_dir, plan_json
+):
+    # remove plus add is the password reset path; cookies from before the reset must die
+    Users(ship_cruise_dir / "users.toml").add("gunnar", "pw")
+    sessions = Sessions(ship_cruise_dir / "session.key")
+    stale = sessions.issue("gunnar", datetime.now(UTC) - timedelta(hours=1))
+    ship_client.cookies.set(COOKIE, stale)
+    body = {"plan": plan_json, "message": "m"}
+    assert ship_client.post("/api/plan/save", json=body).status_code == 401
+    ship_client.cookies.clear()
+    ship_client.post("/login", data={"name": "gunnar", "password": "pw", "next": "/edit"})
+    assert ship_client.post("/api/plan/save", json=body).status_code == 200
