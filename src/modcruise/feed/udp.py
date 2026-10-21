@@ -20,6 +20,10 @@ class _Protocol(asyncio.DatagramProtocol):
             if rec is not None:
                 self.queue.put_nowait(rec)
 
+    def connection_lost(self, exc: Exception | None) -> None:
+        # hand the loss to the consumer so it rebinds instead of waiting forever
+        self.queue.put_nowait(exc or ConnectionError("udp endpoint closed"))
+
 
 class UdpFeed:
     """Async iterator of records from NMEA datagrams on ``host:port``.
@@ -49,7 +53,12 @@ class UdpFeed:
     async def __anext__(self) -> PositionRecord:
         if self._transport is None:
             await self._open()
-        return await self._queue.get()
+        item = await self._queue.get()
+        if isinstance(item, BaseException):
+            self._transport.close()
+            self._transport = None  # the next iteration binds again
+            raise item
+        return item
 
     async def aclose(self) -> None:
         if self._transport is not None:

@@ -338,3 +338,66 @@ def test_log_write_failure_is_logged_once_per_message(fake_live, monkeypatch, ca
         for k in range(5):
             fake_live.on_record(rec(t + timedelta(seconds=20 * k), 0.1 * k, 0.1, 9.0), t)
     assert sum("position log not written" in r.message for r in caplog.records) == 1
+
+
+def test_subscriber_queue_is_bounded_and_keeps_non_position_events(fake_live):
+    q = fake_live.subscribe()
+    fake_live._publish("version", {"current_version": 1})
+    for k in range(400):
+        fake_live._publish("position", {"k": k})
+    assert q.qsize() == 256
+    kinds = [q.get_nowait()["event"] for _ in range(q.qsize())]
+    assert kinds[0] == "version" and kinds.count("position") == 255
+
+
+async def test_non_loop_replay_ends_the_consumer(ship_cruise_dir):
+    import asyncio
+
+    from modcruise.cruise import Cruise
+    from modcruise.web.live_state import FakeClock, LiveState
+
+    cruise = Cruise.open(ship_cruise_dir)
+
+    async def empty():
+        if False:
+            yield None
+
+    live = LiveState(
+        cruise,
+        cruise.config.projection,
+        cruise.config.feed,
+        FakeClock(datetime(2027, 3, 1, 10, tzinfo=UTC)),
+        empty,
+        retry_s=0.01,
+    )
+    assert cruise.config.feed.kind == "replay" and not cruise.config.feed.loop
+    await asyncio.wait_for(live._consume(), 1)  # returns instead of retrying forever
+    assert live.feed_error == "replay ended"
+
+
+async def test_version_watcher_skips_the_rebuild_the_save_route_already_did(
+    ship_cruise_dir, plan_json
+):
+    import asyncio
+
+    from modcruise.cruise import Cruise
+    from modcruise.models import Plan
+    from modcruise.web.live_state import FakeClock, LiveState
+
+    cruise = Cruise.open(ship_cruise_dir)
+    live = LiveState(
+        cruise,
+        cruise.config.projection,
+        cruise.config.feed,
+        FakeClock(datetime(2027, 3, 1, 10, tzinfo=UTC)),
+        None,
+    )
+    q = live.subscribe()
+    task = asyncio.create_task(live.watch_versions(interval=0.01))
+    await asyncio.sleep(0.03)
+    cruise.save(Plan.model_validate(plan_json), author="route", message="m")
+    live.on_plan_changed()  # what /api/plan/save does before the watcher ticks
+    await asyncio.sleep(0.05)
+    kinds = [q.get_nowait()["event"] for _ in range(q.qsize())]
+    assert kinds == ["projection", "version"]  # one rebuild, not two
+    task.cancel()

@@ -139,3 +139,13 @@ def test_coord_requires_padding_and_a_hemisphere(value, hemi, width, expected):
 
     got = _coord(value, hemi, width)
     assert got == (expected if expected is None else pytest.approx(expected, abs=1e-3))
+
+
+async def test_udp_connection_lost_surfaces_as_an_error():
+    gen = listen("127.0.0.1", 0, ["GGA"])
+    first = asyncio.ensure_future(gen.__anext__())
+    await asyncio.sleep(0.05)
+    gen._transport.get_protocol().connection_lost(OSError("endpoint closed"))
+    with pytest.raises(OSError, match="endpoint closed"):
+        await asyncio.wait_for(first, 2)
+    assert gen._transport is None

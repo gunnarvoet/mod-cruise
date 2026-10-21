@@ -26,6 +26,8 @@ log = logging.getLogger("modcruise.live")
 
 REBUILD_FALLBACK_HOURS = 48
 """How far back the cursor rebuild reads the log when the plan gives no later anchor."""
+QUEUE_SIZE = 256
+"""Events a slow subscriber may fall behind by before its oldest position events are dropped."""
 
 
 class Clock(Protocol):
@@ -80,6 +82,21 @@ def feed_label(cfg: FeedConfig | None) -> str | None:
 FeedFactory = Callable[[], AsyncIterator[PositionRecord]]
 
 
+def _drop_oldest(q: asyncio.Queue) -> None:
+    """Make room in a full queue: the oldest position event goes, else the oldest event.
+
+    Positions supersede each other, so a slow client loses stale fixes and keeps
+    every version and layers event. Reaches into the queue's deque, which asyncio
+    does not expose otherwise.
+    """
+    items = q._queue  # type: ignore[attr-defined]
+    for k, item in enumerate(items):
+        if item["event"] == "position":
+            del items[k]
+            return
+    items.popleft()
+
+
 class LiveState:
     """Latest position, log, cursor, projection, and event fan-out for one cruise.
 
@@ -125,7 +142,7 @@ class LiveState:
     # events ---------------------------------------------------------------
 
     def subscribe(self) -> asyncio.Queue:
-        q: asyncio.Queue = asyncio.Queue()
+        q: asyncio.Queue = asyncio.Queue(maxsize=QUEUE_SIZE)
         self._subscribers.append(q)
         return q
 
@@ -135,6 +152,8 @@ class LiveState:
 
     def _publish(self, event: str, data: dict) -> None:
         for q in self._subscribers:
+            if q.full():
+                _drop_oldest(q)
             q.put_nowait({"event": event, "data": data})
 
     def publish(self, event: str, data: dict) -> None:
@@ -278,6 +297,11 @@ class LiveState:
                     except Exception:  # one bad record must not stop the feed
                         log.exception("record %s not applied", rec)
                 message = "feed ended"
+                if self._replay_done():
+                    self.feed_error = "replay ended"
+                    print("position feed: replay ended", flush=True)
+                    self._publish("position", self.position_payload())
+                    return
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -287,6 +311,11 @@ class LiveState:
             print(f"warning: position feed: {message}; retrying in {self.retry_s:g} s", flush=True)
             self._publish("position", self.position_payload())
             await asyncio.sleep(self.retry_s)
+
+    def _replay_done(self) -> bool:
+        """A replay that does not loop has nothing more to send once its file ends."""
+        cfg = self.feed_config
+        return cfg is not None and cfg.kind == "replay" and not cfg.loop
 
     async def _timer(self) -> None:
         while True:
@@ -304,6 +333,8 @@ class LiveState:
                 first = False
                 continue
             self._publish("version", data)
+            if data.get("current_version") == self.plan_version:
+                continue  # the save route on this server already reloaded the plan
             try:
                 self.on_plan_changed()
             except Exception:
