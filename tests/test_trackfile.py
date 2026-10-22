@@ -282,6 +282,59 @@ def test_thinning_uses_whole_minute_bins(tmp_path):
     assert step.min() >= 60 and (step % 60 == 0).all()
 
 
+def _wide(n, nvars, seed=0):
+    """A one-second track of ``n`` points, shuffled, with ``nvars`` noisy variables."""
+    rng = np.random.default_rng(seed)
+    time = np.datetime64("2025-10-26T08:00:00", "ns") + np.arange(n) * np.timedelta64(1, "s")
+    i = np.arange(n, dtype=float)
+    data = {
+        "lat": ("time", 30.0 + i * 1e-5, {"units": "degrees_north"}),
+        "lon": ("time", -20.0 + i * 1e-5, {"units": "degrees_east"}),
+    }
+    for k in range(nvars):
+        z = k + rng.standard_normal(n)
+        z[rng.random(n) < 0.05] = np.nan
+        data[f"v{k:02d}"] = ("time", z, {"valid_max": k + 2.0})
+    order = rng.permutation(n)
+    return xr.Dataset(data, coords={"time": time}).isel(time=order)
+
+
+def test_wide_thinned_file_equals_each_variable_alone(tmp_path):
+    ds = _wide(20_000, 6)
+    lat = ds.lat.values.copy()
+    lat[5] = np.nan  # a point without a position is dropped for every variable
+    ds["lat"] = ("time", lat, ds.lat.attrs)
+    tf = _open(tmp_path, ds, max_points=500)
+    assert tf.info.n <= 500
+    for k in range(6):
+        v = f"v{k:02d}"
+        alone = TrackFile.open(
+            _write(tmp_path, ds[["lat", "lon", v]], name=v), v, TrackSidecar(), 500
+        )
+        np.testing.assert_array_equal(tf.t, alone.t)
+        np.testing.assert_array_equal(tf.lat, alone.lat)
+        np.testing.assert_array_equal(tf.values[v], alone.values[v])
+        assert tf.info.vars[k] == alone.info.vars[0]
+
+
+def test_wide_file_is_reduced_one_variable_at_a_time(tmp_path):
+    import tracemalloc
+
+    n, nvars = 50_000, 40
+    p = _write(tmp_path, _wide(n, nvars))
+    tracemalloc.start()
+    try:
+        tf = TrackFile.open(p, "t", TrackSidecar(), max_points=1000)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert len(tf.values) == nvars and tf.info.n <= 1000
+    # all variables at full length would be nvars * n * 8 bytes (16 MB) at least;
+    # one at a time the peak is a few full-length columns (t, lat, lon, indices), and a
+    # cached dataset would keep every variable read (20 MB)
+    assert peak < 20 * n * 8, f"peak {peak / 1e6:.1f} MB"
+
+
 def test_errors(tmp_path):
     only_pos = _track_dataset().drop_vars(["sst", "sss"])
     with pytest.raises(TrackError, match="t: .*numeric"):

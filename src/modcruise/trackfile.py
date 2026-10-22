@@ -141,16 +141,23 @@ def is_track(ds: xr.Dataset) -> bool:
 # reading -------------------------------------------------------------------
 
 
-def _thin(
-    t: np.ndarray, columns: list[np.ndarray], max_points: int
-) -> tuple[np.ndarray, list[np.ndarray]]:
-    """Bin-average ``t`` and every column to whole-minute bins, at most ``max_points``.
+@dataclass(frozen=True)
+class _Bins:
+    """Whole-minute time bins of a sorted record: the bin of each point, the kept bins."""
 
-    Bins hold the mean of the finite values only, NaN when a bin has none. Empty
+    bins: np.ndarray
+    n_bins: int
+    keep: np.ndarray
+
+
+def _bins(t: np.ndarray, max_points: int) -> tuple[np.ndarray, _Bins | None]:
+    """The thinned times and the bins, or ``t`` and None when it needs no thinning.
+
+    The bins are whole minutes, the fewest that give at most ``max_points``. Empty
     bins are dropped, so a gap in the record stays a gap.
     """
     if t.size <= max_points:
-        return t, columns
+        return t, None
     span = float(t[-1] - t[0])
     # the smallest m with span // (60 m) + 1 <= max_points is floor(span / (60 max_points)) + 1;
     # the loop only guards against floating point
@@ -164,15 +171,19 @@ def _thin(
     t_out = np.rint(
         np.bincount(bins, weights=t.astype(float), minlength=n_bins)[keep] / count[keep]
     )
-    out = []
-    for col in columns:
-        ok = np.isfinite(col)
-        num = np.bincount(bins[ok], weights=col[ok], minlength=n_bins)
-        den = np.bincount(bins[ok], minlength=n_bins)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            mean = np.where(den > 0, num / np.maximum(den, 1), np.nan)
-        out.append(mean[keep])
-    return t_out.astype(np.int64), out
+    return t_out.astype(np.int64), _Bins(bins, n_bins, keep)
+
+
+def _bin_mean(col: np.ndarray, b: _Bins | None) -> np.ndarray:
+    """``col`` averaged over the bins ``b``: the mean of the finite values, NaN for none."""
+    if b is None:
+        return col
+    ok = np.isfinite(col)
+    num = np.bincount(b.bins[ok], weights=col[ok], minlength=b.n_bins)
+    den = np.bincount(b.bins[ok], minlength=b.n_bins)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean = np.where(den > 0, num / np.maximum(den, 1), np.nan)
+    return mean[b.keep]
 
 
 def _valid_limits(attrs: dict) -> tuple[float | None, float | None]:
@@ -188,7 +199,11 @@ def _valid_limits(attrs: dict) -> tuple[float | None, float | None]:
 
 
 def _color_range(z: np.ndarray, style: TrackVarStyle) -> tuple[float, float]:
-    """The sidecar's ends, else the 2nd and 98th percentile of the whole record."""
+    """The sidecar's ends, else the 2nd and 98th percentile of the whole record.
+
+    ``z`` is the record as served: for a thinned file the percentiles are taken
+    over the bin means, which smooth out short spikes the raw record holds.
+    """
     if style.vmin is not None and style.vmax is not None:
         return style.vmin, style.vmax
     if np.isfinite(z).any():
@@ -242,7 +257,8 @@ class TrackFile:
         """
         path = Path(path)
         try:
-            ds = xr.open_dataset(path)
+            # uncached: a variable read for thinning is not kept on the dataset
+            ds = xr.open_dataset(path, cache=False)
         except Exception as e:
             first = str(e).splitlines()[0] if str(e) else type(e).__name__
             raise TrackError(f"{name}: {first[:200]}") from e
@@ -291,22 +307,16 @@ class TrackFile:
         t = time.astype(np.int64)
         la = np.asarray(ds[lat].values, dtype=float)
         lo = np.asarray(ds[lon].values, dtype=float)
-        cols = {}
-        for v in names:
-            z = np.array(ds[v].values, dtype=float)
-            vlo, vhi = _valid_limits(ds[v].attrs)
-            if vlo is not None:
-                z[z < vlo] = np.nan
-            if vhi is not None:
-                z[z > vhi] = np.nan
-            cols[v] = z
 
+        # the order, the kept points, and the bins come from time and position alone;
+        # the variables are then read and reduced one at a time, so a wide 1 Hz file
+        # never holds more than one variable at full length
         good = ~np.isnat(time) & np.isfinite(la) & np.isfinite(lo)
         # np.unique sorts and returns the first occurrence of each time in file order
         _, first = np.unique(t[good], return_index=True)
         idx = np.flatnonzero(good)[first]
         t, la, lo = t[idx], la[idx], lo[idx]
-        cols = {v: z[idx] for v, z in cols.items()}
+        del time, good, first
         if t.size < 2:
             raise TrackError(f"{name}: fewer than two points with a time and a position")
         if la.min() < -90.0 or la.max() > 90.0:
@@ -315,9 +325,19 @@ class TrackFile:
         if np.abs(np.diff(lo)).max() > 180.0:
             raise TrackError(f"{name}: track crosses the antimeridian")
 
-        t, thinned = _thin(t, [la, lo, *cols.values()], max_points)
-        la, lo = thinned[0], thinned[1]
-        cols = dict(zip(cols, thinned[2:], strict=True))
+        t, bins = _bins(t, max_points)
+        la, lo = _bin_mean(la, bins), _bin_mean(lo, bins)
+        cols = {}
+        for v in names:
+            z = np.asarray(ds[v].values)[idx].astype(float)
+            vlo, vhi = _valid_limits(ds[v].attrs)
+            if vlo is not None:
+                z[z < vlo] = np.nan
+            if vhi is not None:
+                z[z > vhi] = np.nan
+            cols[v] = _bin_mean(z, bins)
+            del z
+        del idx, bins
 
         tvars = []
         for v in names:
