@@ -74,6 +74,10 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
   const drawn = {}; // name -> { stamp, var } currently on the map
   const loadError = {}; // name -> message of a failed fetch
   const rangeCache = {}; // name -> { key, lo, hi }: the percentiles of the last view
+  // The page clock as of the last tick (or of creation). Rows, readouts, new data, and
+  // changes between ticks use it too, so every drawn layer has the same clip and the
+  // colorbar always matches the colors on the map.
+  let clock = now();
 
   function loadState() {
     try {
@@ -170,7 +174,6 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
     const v = varEntry(e, st.var) ?? {};
     const d = loaded[e.name]?.data;
     const t = d?.t ?? [];
-    const clock = now();
     const t1 = finite(clock) ? clock : null;
     const last = t.length ? t[t.length - 1] : null;
     const tEnd = last == null ? t1 : Math.min(t1 ?? Infinity, last);
@@ -406,8 +409,10 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
     if (drawn[name]) handle.moveTrackLayer(name, { before: drawnAbove(j) });
   }
 
-  // The clock moved: re-apply the clip, the window, and the range of every drawn layer.
+  // The clock moved: take it, and re-apply the clip, the window, and the range of every
+  // drawn layer.
   function tick() {
+    clock = now();
     for (const e of entries) if (e.status === "ready") restyle(e);
   }
 
@@ -430,4 +435,132 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
   }
 
   return { apply, rows, toggle, setVar, setWindow, setMode, setNearHours, setFixed, setCmap, move, tick, readout };
+}
+
+// The track rows of the Layers block, shared by the ship page and the editor, in the
+// grid rows' markup family. `doc` is the document, passed in so this module never
+// touches the DOM at import time.
+export function renderTrackRows(doc, container, tracks, { onChange = () => {} } = {}) {
+  const el = (tag, cls, text) => {
+    const n = doc.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const act = (fn) => () => {
+    fn();
+    onChange();
+  };
+  const line = (label, ...children) => {
+    const div = el("div", "trk-line");
+    div.append(el("span", "trk-lbl", label), ...children);
+    return div;
+  };
+  const select = (options, value, title, fn) => {
+    const s = el("select");
+    s.title = title;
+    for (const [v, text] of options) {
+      const o = el("option", null, text);
+      o.value = v;
+      o.selected = v === value;
+      s.append(o);
+    }
+    s.addEventListener("change", act(() => fn(s.value)));
+    return s;
+  };
+  const seg = (options, value, fn) => {
+    const div = el("div", "trk-seg");
+    for (const [v, text] of options) {
+      const b = el("button", v === value ? "on" : null, text);
+      b.addEventListener("click", act(() => fn(v)));
+      div.append(b);
+    }
+    return div;
+  };
+  // A number input commits on Enter or when it loses focus, and the caller refreshes
+  // the colorbar labels in place: a redraw of the row would take the focus, and on a
+  // blur caused by a click it would swallow that click.
+  const number = (value, title, step, commit) => {
+    const n = el("input");
+    n.type = "number";
+    n.step = step;
+    n.title = title;
+    n.value = value;
+    n.addEventListener("change", commit);
+    n.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") commit();
+    });
+    return n;
+  };
+  const fillTicks = (ticks, r) => {
+    const fmt = (v) => formatValue(v, r.vmax - r.vmin);
+    const mid = el("span", null, r.unit ? `${r.unit} ` : "");
+    mid.append(el("span", "trk-mode", r.modeLabel));
+    ticks.replaceChildren(el("span", null, fmt(r.vmin)), mid, el("span", null, fmt(r.vmax)));
+  };
+  const nodes = [];
+  for (const r of tracks.rows()) {
+    const row = el("div", "grid-row trk-row");
+    row.dataset.name = r.name;
+    const left = el("div", "grid-box");
+    if (r.status === "ready") {
+      const box = el("input");
+      box.type = "checkbox";
+      box.checked = r.on;
+      box.addEventListener("change", act(() => tracks.toggle(r.name)));
+      left.append(box);
+    }
+    const body = el("div", "grid-body");
+    body.append(el("div", r.status === "ready" ? "grid-title" : "grid-title grid-dim", r.title));
+    if (r.status === "preparing") body.append(el("div", "grid-dim", "preparing"));
+    if (r.status === "error" || (r.status === "ready" && r.error)) body.append(el("div", "grid-dim grid-error", r.error ?? "error"));
+    if (r.status === "ready" && r.on) {
+      const span = r.vmax - r.vmin;
+      const fmt = (v) => formatValue(v, span);
+      const ticks = el("div", "ticks");
+      const current = () => tracks.rows().find((x) => x.name === r.name);
+      body.append(
+        line("variable", select(r.vars.map((v) => [v.name, v.title]), r.var, "variable", (v) => tracks.setVar(r.name, v))),
+        line("show", seg([["all", "all"], ["24", "24 h"], ["6", "6 h"]], r.window, (w) => tracks.setWindow(r.name, w))),
+        line("range", seg([["shown", "shown"], ["near", "near ship"], ["fixed", "fixed"]], r.mode, (m) => tracks.setMode(r.name, m))),
+      );
+      if (r.mode === "near") {
+        const h = number(r.nearH, "hours before the newest drawn point", "0.5", () => {
+          tracks.setNearHours(r.name, h.value);
+          const cur = current();
+          h.value = cur.nearH;
+          fillTicks(ticks, cur);
+        });
+        h.min = "0.5";
+        body.append(line("last", h, el("span", null, "h")));
+      }
+      if (r.mode === "fixed") {
+        const step = span > 0 ? String(10 ** Math.floor(Math.log10(span) - 1)) : "any";
+        const set = () => {
+          tracks.setFixed(r.name, lo.value, hi.value);
+          fillTicks(ticks, current());
+        };
+        const lo = number(fmt(r.vmin), "minimum", step, set);
+        const hi = number(fmt(r.vmax), "maximum", step, set);
+        body.append(line("min / max", lo, hi));
+      }
+      body.append(line("colormap", select(r.cmaps.map((c) => [c, c]), r.cmap, "colormap", (c) => tracks.setCmap(r.name, c))));
+      const bar = el("div", "cbar");
+      bar.style.background = `linear-gradient(90deg, ${r.stops.map(([f, c]) => `${c} ${Math.round(f * 100)}%`).join(", ")})`;
+      body.append(bar);
+      fillTicks(ticks, r);
+      body.append(ticks);
+    }
+    const moves = el("div", "grid-move");
+    for (const [delta, glyph, title] of [[-1, "▲", "move up, drawn above"], [1, "▼", "move down, drawn below"]]) {
+      const b = el("button", null, glyph);
+      b.title = title;
+      b.disabled = delta < 0 ? r.first : r.last;
+      b.addEventListener("click", act(() => tracks.move(r.name, delta)));
+      moves.append(b);
+    }
+    row.append(left, body, moves);
+    nodes.push(row);
+  }
+  container.replaceChildren(...nodes);
 }

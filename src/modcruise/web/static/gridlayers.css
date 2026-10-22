@@ -113,3 +113,58 @@
 html[data-layout="strip"] #status .block.toggles {
   overflow-y: auto;
 }
+
+/* Track layer rows: labeled lines of selects, segmented buttons, and number inputs. */
+.trk-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.trk-lbl {
+  min-width: 64px;
+}
+
+.trk-line select,
+.trk-line input[type="number"] {
+  font-size: 11px;
+  padding: 0 3px;
+}
+
+.trk-line input[type="number"] {
+  width: 64px;
+}
+
+.trk-seg {
+  display: flex;
+  border: 1px solid var(--input-border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.trk-seg button {
+  border: 0;
+  border-radius: 0;
+  background: var(--input-bg);
+  color: var(--muted);
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.trk-seg button + button {
+  border-left: 1px solid var(--input-border);
+}
+
+.trk-seg button.on {
+  color: var(--accent);
+  background: var(--panel);
+}
+
+.trk-mode {
+  color: var(--accent);
+}

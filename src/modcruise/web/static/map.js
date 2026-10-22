@@ -335,6 +335,20 @@ export function createMap(container, manifest, options = {}) {
   let contoursVisible = true;
   const featureVisible = {}; // visibility of features layers by source name, kept across reloads
   const gridVisible = {}; // the same for grid layers
+  const trackVisible = {}; // the same for track layers, by layer id `track-<name>`
+  const trackStyles = {}; // track layer name -> last paint and filter, applied on (re)creation
+  // A track layer goes below the track layer `beforeName` when that one is on the map,
+  // else at the top of the track layers: directly below the scratch drawings, which
+  // puts every track layer above the ship's own `track` line.
+  const trackBefore = (beforeName) =>
+    beforeName && map.getLayer(`track-${beforeName}`) ? `track-${beforeName}` : "scratch-fill";
+  function applyTrackStyle(name) {
+    const id = `track-${name}`;
+    const st = trackStyles[name];
+    if (!st || !map.getLayer(id)) return;
+    map.setPaintProperty(id, "line-color", st.color);
+    map.setFilter(id, st.filter);
+  }
   const gridEntries = {}; // grid entries by name, for the stamp in the tile URL
   const gridTileUrl = (name, sel, stamp) =>
     `/api/layers/${encodeURIComponent(name)}/${encodeURIComponent(sel)}/{z}/{x}/{y}.png?v=${encodeURIComponent(stamp ?? "")}`;
@@ -585,6 +599,8 @@ export function createMap(container, manifest, options = {}) {
       if (name.startsWith("grid-")) ids = [name, `${name}-fp`];
       if (name.startsWith("feat-")) featureVisible[name] = visible;
       if (name.startsWith("grid-")) gridVisible[name] = visible;
+      // `track-<name>` is one track layer; the exact name `track` is the ship's track group
+      if (name.startsWith("track-")) trackVisible[name] = visible;
       for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v);
     },
     // A grid layer from the layers folder: one raster source of server-rendered tiles
@@ -674,6 +690,79 @@ export function createMap(container, manifest, options = {}) {
       };
       if (styleReady) apply();
       else map.once("load", apply);
+    },
+    // A track layer from the layers folder: a GeoJSON source of short segments with
+    // properties `t` and `v`, drawn as one 5 px line above the ship's track and below the
+    // scratch drawings. Later calls replace the data on the existing source; null removes
+    // the layer. `before` is the track layer this one goes below, null for the top.
+    setTrackLayer(name, fc, { before: beforeName = null } = {}) {
+      const id = `track-${name}`;
+      const apply = () => {
+        if (!fc) {
+          if (map.getLayer(id)) map.removeLayer(id);
+          if (map.getSource(id)) map.removeSource(id);
+          delete trackStyles[name];
+          return;
+        }
+        if (map.getSource(id)) {
+          map.getSource(id).setData(fc);
+          return;
+        }
+        map.addSource(id, { type: "geojson", data: fc });
+        map.addLayer(
+          {
+            id,
+            type: "line",
+            source: id,
+            layout: { visibility: trackVisible[id] === false ? "none" : "visible", "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#888888", "line-width": 5 },
+          },
+          trackBefore(beforeName),
+        );
+        applyTrackStyle(name);
+      };
+      if (styleReady) apply();
+      else map.once("load", apply);
+    },
+    // The colors and the clip of a track layer: `stops` are [fraction, color] pairs
+    // scaled to vmin..vmax over the segment value `v`; t0 and t1 (seconds, either may be
+    // null) keep the segments whose time `t` lies between them. Kept, so a layer added
+    // later starts with it.
+    setTrackStyle(name, { stops, vmin, vmax, t0 = null, t1 = null }) {
+      const span = vmax - vmin;
+      const scaled = stops.length
+        ? stops.flatMap(([f, c]) => [vmin + f * span, c])
+        : [vmin, "#888888", vmax, "#888888"];
+      const clip = [];
+      if (t0 != null) clip.push([">=", ["get", "t"], t0]);
+      if (t1 != null) clip.push(["<=", ["get", "t"], t1]);
+      trackStyles[name] = {
+        color: ["interpolate", ["linear"], ["get", "v"], ...scaled],
+        filter: clip.length ? ["all", ...clip] : null,
+      };
+      if (styleReady) applyTrackStyle(name);
+    },
+    // Move an existing track layer below the track layer `before`, or to the top of them.
+    moveTrackLayer(name, { before: beforeName = null } = {}) {
+      const apply = () => {
+        const id = `track-${name}`;
+        if (map.getLayer(id)) map.moveLayer(id, trackBefore(beforeName));
+      };
+      if (styleReady) apply();
+      else map.once("load", apply);
+    },
+    // The topmost rendered track segment within `px` pixels of a screen point, or null.
+    trackFeatureAt(point, px = 8) {
+      if (!styleReady) return null;
+      const layers = Object.keys(trackStyles)
+        .map((name) => `track-${name}`)
+        .filter((id) => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none");
+      if (!layers.length) return null;
+      const box = [
+        [point.x - px, point.y - px],
+        [point.x + px, point.y + px],
+      ];
+      return map.queryRenderedFeatures(box, { layers })[0] ?? null;
     },
     // Draw the plan's items, the route through the compute rows, and the active zones.
     setPlan(plan, result, selection = new Set()) {

@@ -7,6 +7,7 @@ import { ageLine, attachLive, createLiveState, leavingFirstPort } from "./live.j
 import { syncFeatureLayers } from "./layersync.js";
 import { formatLat, formatLon } from "./geo.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
+import { createTrackLayers, renderTrackRows } from "./tracklayers.js";
 import { installColumns } from "./columns.js";
 import { infoAnchor, itemInfo } from "./iteminfo.js";
 import { fmtClock } from "./items.js";
@@ -84,6 +85,14 @@ try {
   // private window: grid choices last for this page only
 }
 const grids = createGridLayers({ handle, storage });
+// track layers are clipped to the page clock: replay time in a replay
+const tracks = createTrackLayers({
+  handle,
+  storage,
+  fetchData: api.trackData,
+  now: () => live.now().getTime() / 1000,
+});
+window.shipPage.tracks = tracks;
 const featureStamps = {}; // features layer name -> manifest stamp last fetched
 
 async function loadPlan() {
@@ -96,6 +105,8 @@ async function loadPlan() {
 async function loadLayers(listing) {
   listing ??= await api.layers();
   grids.apply(listing);
+  // the rows show the new data's range once it is drawn, or the fetch's error
+  tracks.apply(listing).then(renderTrackRowsQuiet);
   for (const l of listing.layers ?? []) {
     if (l.kind === "features" && !(l.name in layerState.features)) layerState.features[l.name] = true;
   }
@@ -359,6 +370,7 @@ function renderToggles() {
     );
   }
   renderGridRows(document, $("grid-rows"), grids, { onChange: renderToggles });
+  renderTrackRowsQuiet();
   const view = $("view");
   const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
   view.replaceChildren(
@@ -369,6 +381,14 @@ function renderToggles() {
     chip("dm", prefs.coords === "dm", () => setCoords("dm")),
     chip("decimal", prefs.coords === "decimal", () => setCoords("decimal")),
   );
+}
+
+// Redraw the track rows unless the viewer is typing in one of them (a fixed range or
+// the near-ship hours), which a redraw would interrupt.
+function renderTrackRowsQuiet() {
+  const box = $("track-rows");
+  if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  renderTrackRows(document, box, tracks, { onChange: renderToggles });
 }
 
 function setLayout(layout) {
@@ -471,28 +491,36 @@ handle.on("select", ({ id, lngLat }) => {
   if (id) openInfo(id, [lngLat.lat, lngLat.lng]);
 });
 
-// ----- grid value readout -----------------------------------------------
-// One request for every visible grid layer, at most five a second; the last
-// response wins, so a slow earlier answer never overwrites a newer one.
+// ----- layer value readout ----------------------------------------------
+// The track segment under the cursor is read from the map at once; the grids take one
+// request for every visible grid layer, at most five a second, and the last response
+// wins, so a slow earlier answer never overwrites a newer one.
 
 let readoutSeq = 0;
 const updateReadout = throttled((ev) => {
   const el = $("grid-readout");
+  const trackText = tracks.readout(handle.trackFeatureAt(ev.point));
+  const show = (text) => {
+    el.textContent = text;
+    el.hidden = !text;
+    if (!text) return;
+    // to the left of the cursor where the text would run past the map's right edge
+    const right = ev.point.x + 14 + el.offsetWidth > $("map").clientWidth;
+    el.style.left = `${right ? Math.max(0, ev.point.x - 14 - el.offsetWidth) : ev.point.x + 14}px`;
+    el.style.top = `${ev.point.y + 14}px`;
+  };
   const sel = grids.visibleSel();
+  const seq = ++readoutSeq;
   if (!sel) {
-    el.hidden = true;
+    show(trackText);
     return;
   }
-  const seq = ++readoutSeq;
   const { lat, lng } = ev.lngLat;
   api
     .layerValues(lat, lng, sel)
     .then((values) => {
       if (seq !== readoutSeq) return;
-      el.textContent = grids.readout(values);
-      el.style.left = `${ev.point.x + 14}px`;
-      el.style.top = `${ev.point.y + 14}px`;
-      el.hidden = false;
+      show([trackText, grids.readout(values)].filter(Boolean).join(" · "));
     })
     .catch(() => {});
 }, 200);
@@ -515,10 +543,16 @@ setInterval(() => {
   live.tick();
   renderClock();
 }, 1000);
+// the track layers' clip and range follow the clock once a minute
+setInterval(() => {
+  tracks.tick();
+  renderTrackRowsQuiet();
+}, 60000);
 
 await loadPlan();
 await loadLayers();
 live.applySnapshot(await api.live());
+tracks.tick(); // the clip now follows the server clock, not this machine's
 if (!live.record) handle.fitAll(plan, null);
 api.events({
   version: () => loadPlan(),

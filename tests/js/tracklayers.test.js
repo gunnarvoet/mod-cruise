@@ -417,3 +417,27 @@ test("hover readouts reuse the computed range and never sort", async () => {
   }
   assert.deepEqual(range(h), [0, 30]);
 });
+
+test("between ticks the rows and the readout use the clock of the last tick", async () => {
+  let now = T0 + 30.5 * H;
+  const { h, tl } = await setup({ now: () => now });
+  tl.setMode("uw", "near");
+  now = T0 + 40.5 * H; // the clock moved, no tick yet: the map still shows hour 30
+  assert.deepEqual([tl.rows()[0].vmin, tl.rows()[0].vmax], range(h));
+  tl.setWindow("uw", "24"); // a change between ticks keeps the clip of the last tick
+  assert.equal(lastStyle(h).t1, T0 + 30.5 * H);
+  tl.tick();
+  assert.equal(lastStyle(h).t1, now);
+  assert.deepEqual([tl.rows()[0].vmin, tl.rows()[0].vmax], range(h));
+});
+
+test("new data between ticks is drawn with the clip of the last tick", async () => {
+  let now = T0 + 30.5 * H;
+  const h = fakeHandle();
+  const tl = createTrackLayers({ handle: h, fetchData: fetcher(), now: () => now });
+  tl.tick();
+  now = T0 + 40.5 * H;
+  await tl.apply(listing(UW));
+  assert.equal(lastStyle(h).t1, T0 + 30.5 * H);
+  assert.deepEqual([tl.rows()[0].vmin, tl.rows()[0].vmax], range(h));
+});
