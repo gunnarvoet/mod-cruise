@@ -13,7 +13,7 @@ import { renderBudget } from "./budget.js";
 import { openImportDialog } from "./importer.js";
 import { attachLive, createLiveState, isTypingIn, shouldDeferRender } from "./live.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
-import { createTrackLayers, renderTrackRows } from "./tracklayers.js";
+import { createTrackLayers, renderTrackRows, TRACK_TICK_MS } from "./tracklayers.js";
 import { installColumns } from "./columns.js";
 
 // Script errors land in the readout, so a broken page says why instead of staying dark.
@@ -608,12 +608,19 @@ $("grid-fold").addEventListener("click", () => {
   localStorage.setItem("modcruise:editor:gridfold", rows.hidden ? "closed" : "open");
 });
 api.layers().then(applyGridListing).catch((e) => showError(`layers: ${e.message}`));
-// the track layers' clip and range follow the clock once a minute, and a failed fetch
-// is retried; only the track rows are redrawn, a grid row under the pointer is left be
-setInterval(() => {
-  tracks.tick().then(renderTrackRowsQuiet).catch(trackError);
-  renderTrackRowsQuiet();
-}, 60000);
+// the track layers' clip and range follow the clock every few seconds, and a failed fetch
+// is retried; only the track rows are redrawn, a grid row under the pointer is left be,
+// and so is an open select in the track rows, since a redraw would close it
+function tickTracks() {
+  const box = $("track-rows");
+  const busy = () => box.contains(document.activeElement) && document.activeElement.tagName === "SELECT";
+  tracks
+    .tick()
+    .then(() => busy() || renderTrackRowsQuiet())
+    .catch(trackError);
+  if (!busy()) renderTrackRowsQuiet();
+}
+setInterval(tickTracks, TRACK_TICK_MS);
 
 // The value readout rides on the editor's readout line through editing.js. The track
 // segment under the cursor is read from the map at once; the grids take one request

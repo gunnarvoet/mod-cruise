@@ -286,7 +286,7 @@ A netCDF file with latitude, longitude and underway variables along one time dim
 into the layers folder, is drawn on both pages as a line colored by one variable. A file counts
 as a track when latitude and longitude are one-dimensional on the same time dimension. Any other
 file goes to the grid reader. The line is 5 px wide and drawn above the ship's own track. On the
-ship page the line is clipped to the page clock and refreshed once a minute, so a replay draws
+ship page the line is clipped to the page clock and refreshed every 5 s, so a replay draws
 only what the ship has sailed. Every numeric variable on the time dimension becomes a choice in
 the Layers block. Points without a time or a position are dropped, and a variable's
 `valid_min`, `valid_max` and `valid_range` attributes turn out-of-range values into gaps. The

@@ -7,7 +7,7 @@ import { ageLine, attachLive, createLiveState, leavingFirstPort } from "./live.j
 import { syncFeatureLayers } from "./layersync.js";
 import { formatLat, formatLon } from "./geo.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
-import { createTrackLayers, renderTrackRows } from "./tracklayers.js";
+import { createTrackLayers, renderTrackRows, TRACK_TICK_MS } from "./tracklayers.js";
 import { installColumns } from "./columns.js";
 import { infoAnchor, itemInfo } from "./iteminfo.js";
 import { fmtClock } from "./items.js";
@@ -548,12 +548,19 @@ setInterval(() => {
   live.tick();
   renderClock();
 }, 1000);
-// the track layers' clip and range follow the clock once a minute, and a failed fetch
-// is retried
-setInterval(() => {
-  tracks.tick().then(renderTrackRowsQuiet).catch(trackError);
-  renderTrackRowsQuiet();
-}, 60000);
+// the track layers' clip and range follow the clock every few seconds, so the line keeps
+// up with the ship in a fast replay too, and a failed fetch is retried; an open select is
+// left be, since a redraw would close it
+function tickTracks() {
+  const box = $("track-rows");
+  const busy = () => box.contains(document.activeElement) && document.activeElement.tagName === "SELECT";
+  tracks
+    .tick()
+    .then(() => busy() || renderTrackRowsQuiet())
+    .catch(trackError);
+  if (!busy()) renderTrackRowsQuiet();
+}
+setInterval(tickTracks, TRACK_TICK_MS);
 
 await loadPlan();
 await loadLayers();

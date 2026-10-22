@@ -155,7 +155,7 @@ My call: range and colormap per variable, since an SST range applied to salinity
 - `near`: the 2nd and 98th percentiles over the last N hours of drawn points, ending at the newest drawn point. Older track outside that range saturates at the colormap's ends. This is the front-hunting mode.
 - `fixed`: typed `vmin` and `vmax`. Switching to `fixed` starts from the range currently on screen, as in the mockup. A sidecar with both `vmin` and `vmax` for the variable makes `fixed` the default with those values.
 
-Percentiles skip nulls. With no value in the window the range falls back to the listing's `vmin` and `vmax`. With `vmin == vmax` the range widens by a small amount on both sides so the colors stay defined. The range recomputes when new data arrives, when the show window or mode changes, and on the ship page once a minute as the clock moves.
+Percentiles skip nulls. With no value in the window the range falls back to the listing's `vmin` and `vmax`. With `vmin == vmax` the range widens by a small amount on both sides so the colors stay defined. The range recomputes when new data arrives, when the show window or mode changes, and every 5 s as the page clock moves (changed from once a minute after the user saw the line trail the ship in a 20x replay).
 
 ### Colormap picker
 

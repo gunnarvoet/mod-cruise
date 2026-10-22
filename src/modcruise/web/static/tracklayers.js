@@ -14,6 +14,8 @@ const NEAR_H = 3;
 const LO = 0.02;
 const HI = 0.98;
 const HOUR = 3600;
+// how often the pages move the clip to the clock, in milliseconds
+export const TRACK_TICK_MS = 5000;
 
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
 const own = (obj, key) => obj != null && typeof key === "string" && Object.hasOwn(obj, key);
