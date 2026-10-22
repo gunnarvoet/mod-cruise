@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { buildSegments, createTrackLayers, percentile } from "../../src/modcruise/web/static/tracklayers.js";
+import { buildSegments, createTrackLayers, percentile, renderTrackRows } from "../../src/modcruise/web/static/tracklayers.js";
 import { createGridLayers, formatValue } from "../../src/modcruise/web/static/gridlayers.js";
 
 const H = 3600;
@@ -440,4 +440,90 @@ test("new data between ticks is drawn with the clip of the last tick", async () 
   await tl.apply(listing(UW));
   assert.equal(lastStyle(h).t1, T0 + 30.5 * H);
   assert.deepEqual([tl.rows()[0].vmin, tl.rows()[0].vmax], range(h));
+});
+
+// A document just big enough for renderTrackRows: elements keep their children and
+// listeners, and `fire` calls the listeners of one event type.
+function fakeDoc() {
+  const listeners = (n) => {
+    n.on = {};
+    n.addEventListener = (type, fn, opts) => {
+      (n.on[type] ??= []).push({ fn, once: opts?.once });
+    };
+    n.fire = (type, ev = {}) => {
+      const ls = n.on[type] ?? [];
+      n.on[type] = ls.filter((l) => !l.once);
+      for (const l of ls) l.fn(ev);
+    };
+    return n;
+  };
+  const doc = listeners({});
+  doc.createElement = (tag) =>
+    listeners({
+      tag,
+      children: [],
+      dataset: {},
+      style: {},
+      append(...c) {
+        this.children.push(...c);
+      },
+      replaceChildren(...c) {
+        this.children = c;
+      },
+    });
+  return doc;
+}
+const descendants = (n) => (n.children ?? []).flatMap((c) => [c, ...descendants(c)]);
+const inputs = (box) => descendants(box).filter((n) => n.tag === "input" && n.type === "number");
+const tick0 = () => new Promise((r) => setTimeout(r, 0));
+
+test("committing one fixed bound keeps the other bound exact", async () => {
+  const { tl } = await setup();
+  const doc = fakeDoc();
+  const box = doc.createElement("div");
+  tl.setMode("uw", "fixed");
+  tl.setFixed("uw", 10.123456, 30.987654);
+  renderTrackRows(doc, box, tl);
+  const [lo, hi] = inputs(box);
+  assert.notEqual(hi.value, "30.987654"); // the input shows a rounded max
+  lo.value = "12";
+  lo.fire("input");
+  lo.fire("keydown", { key: "Enter" });
+  assert.deepEqual([tl.rows()[0].vmin, tl.rows()[0].vmax], [12, 30.987654]);
+  hi.value = "29";
+  hi.fire("input");
+  hi.fire("change");
+  assert.deepEqual([tl.rows()[0].vmin, tl.rows()[0].vmax], [12, 29]);
+});
+
+test("a track input that loses focus redraws the rows after the focus settles", async () => {
+  const { tl } = await setup();
+  const doc = fakeDoc();
+  const box = doc.createElement("div");
+  tl.setMode("uw", "near");
+  let redraws = 0;
+  renderTrackRows(doc, box, tl, { onChange: () => (redraws += 1) });
+  const [h] = inputs(box);
+  h.fire("blur");
+  assert.equal(redraws, 0); // not inside the blur, the focus has not moved yet
+  await tick0();
+  assert.equal(redraws, 1);
+});
+
+test("a blur from a pressed pointer redraws only after the pointer is released", async () => {
+  const { tl } = await setup();
+  const doc = fakeDoc();
+  const box = doc.createElement("div");
+  tl.setMode("uw", "near");
+  let redraws = 0;
+  renderTrackRows(doc, box, tl, { onChange: () => (redraws += 1) });
+  const [h] = inputs(box);
+  doc.fire("pointerdown");
+  h.fire("blur");
+  await tick0();
+  assert.equal(redraws, 0); // a redraw now would take the button the click lands on
+  doc.fire("pointerup");
+  assert.equal(redraws, 0);
+  await tick0();
+  assert.equal(redraws, 1);
 });

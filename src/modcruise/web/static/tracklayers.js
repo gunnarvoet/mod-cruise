@@ -437,10 +437,41 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
   return { apply, rows, toggle, setVar, setWindow, setMode, setNearHours, setFixed, setCmap, move, tick, readout };
 }
 
+// Whether a pointer button is held on each document the rows were drawn in, and what
+// waits for its release.
+const pointers = new WeakMap();
+function pointerOf(doc) {
+  let p = pointers.get(doc);
+  if (!p) {
+    p = { down: false, waiting: [] };
+    const up = () => {
+      p.down = false;
+      for (const fn of p.waiting.splice(0)) setTimeout(fn, 0);
+    };
+    doc.addEventListener("pointerdown", () => (p.down = true), true);
+    doc.addEventListener("pointerup", up, true);
+    doc.addEventListener("pointercancel", up, true);
+    pointers.set(doc, p);
+  }
+  return p;
+}
+
+// Run fn once the focus has settled: on the next turn, or with a button held (the blur
+// came from a press), after its release, so a redraw never takes the button the click
+// is about to land on. The click fires in the same turn as the release.
+function afterFocusSettles(doc, fn) {
+  const p = pointerOf(doc);
+  if (p.down) p.waiting.push(fn);
+  else setTimeout(fn, 0);
+}
+
 // The track rows of the Layers block, shared by the ship page and the editor, in the
 // grid rows' markup family. `doc` is the document, passed in so this module never
-// touches the DOM at import time.
+// touches the DOM at import time. `onChange` runs after every change, and after a
+// number input loses focus, so the caller can redraw the rows it skipped while the
+// viewer was typing.
 export function renderTrackRows(doc, container, tracks, { onChange = () => {} } = {}) {
+  pointerOf(doc);
   const el = (tag, cls, text) => {
     const n = doc.createElement(tag);
     if (cls) n.className = cls;
@@ -479,17 +510,22 @@ export function renderTrackRows(doc, container, tracks, { onChange = () => {} } 
   };
   // A number input commits on Enter or when it loses focus, and the caller refreshes
   // the colorbar labels in place: a redraw of the row would take the focus, and on a
-  // blur caused by a click it would swallow that click.
+  // blur caused by a click it would swallow that click. Once the focus has left, the
+  // caller redraws the rows, whose labels a clock tick may have moved meanwhile.
+  // `edited` is set once the viewer types in it.
   const number = (value, title, step, commit) => {
     const n = el("input");
     n.type = "number";
     n.step = step;
     n.title = title;
     n.value = value;
+    n.edited = false;
+    n.addEventListener("input", () => (n.edited = true));
     n.addEventListener("change", commit);
     n.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") commit();
     });
+    n.addEventListener("blur", () => afterFocusSettles(doc, onChange));
     return n;
   };
   const fillTicks = (ticks, r) => {
@@ -536,8 +572,10 @@ export function renderTrackRows(doc, container, tracks, { onChange = () => {} } 
       }
       if (r.mode === "fixed") {
         const step = span > 0 ? String(10 ** Math.floor(Math.log10(span) - 1)) : "any";
+        // a bound the viewer did not type keeps its stored value, not the shown rounding
         const set = () => {
-          tracks.setFixed(r.name, lo.value, hi.value);
+          const cur = current();
+          tracks.setFixed(r.name, lo.edited ? lo.value : cur.vmin, hi.edited ? hi.value : cur.vmax);
           fillTicks(ticks, current());
         };
         const lo = number(fmt(r.vmin), "minimum", step, set);
