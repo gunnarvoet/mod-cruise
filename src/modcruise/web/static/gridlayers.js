@@ -6,6 +6,16 @@
 const KEY = "modcruise:grids";
 const ORDER_KEY = "modcruise:grids:order";
 
+// Decimals from the layer's range: a 6 degree SST span reads to 0.01, a 0.5 m SSH span
+// to 0.001. Without a span, two decimals. Trailing zeros are dropped.
+export function formatValue(v, span = null) {
+  let digits = 2;
+  if (span != null && Number.isFinite(span) && span > 0) {
+    digits = span >= 100 ? 0 : span >= 10 ? 1 : span >= 1 ? 2 : Math.min(6, Math.ceil(-Math.log10(span)) + 2);
+  }
+  return String(Number(Number(v).toFixed(digits)));
+}
+
 export function createGridLayers({ handle, storage = null } = {}) {
   let entries = []; // grid entries of the last listing, top first
   let order = loadOrder(); // layer names, top first
@@ -166,16 +176,6 @@ export function createGridLayers({ handle, storage = null } = {}) {
       .filter((e) => e.status === "ready" && ensure(e).on)
       .map((e) => `${e.name}:${selText(e.name)}`)
       .join(",");
-  }
-
-  // Decimals from the layer's range: a 6 degree SST span reads to 0.01, a 0.5 m SSH span
-  // to 0.001. Without a span, two decimals. Trailing zeros are dropped.
-  function formatValue(v, span = null) {
-    let digits = 2;
-    if (span != null && Number.isFinite(span) && span > 0) {
-      digits = span >= 100 ? 0 : span >= 10 ? 1 : span >= 1 ? 2 : Math.min(6, Math.ceil(-Math.log10(span)) + 2);
-    }
-    return String(Number(Number(v).toFixed(digits)));
   }
 
   function readout(values) {
