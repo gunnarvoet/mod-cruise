@@ -13,6 +13,7 @@ import { renderBudget } from "./budget.js";
 import { openImportDialog } from "./importer.js";
 import { attachLive, createLiveState, isTypingIn, shouldDeferRender } from "./live.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
+import { createTrackLayers, renderTrackRows } from "./tracklayers.js";
 import { installColumns } from "./columns.js";
 
 // Script errors land in the readout, so a broken page says why instead of staying dark.
@@ -516,7 +517,16 @@ api.events({
 });
 attachLive(handle, live, { banner: $("live-banner") });
 setInterval(() => live.tick(), 1000);
-api.live().then((snapshot) => live.applySnapshot(snapshot)).catch((e) => showError(`live: ${e.message}`));
+api
+  .live()
+  .then((snapshot) => {
+    live.applySnapshot(snapshot);
+    // the track clip now follows the server clock, not this machine's (`tracks` is
+    // set up below, before this resolves)
+    tracks.tick();
+    renderLayerRows();
+  })
+  .catch((e) => showError(`live: ${e.message}`));
 
 document.addEventListener("keydown", (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") {
@@ -556,49 +566,76 @@ handle.on("select", ({ id, extend }) => {
   else if (!extend) state.clearSelection();
 });
 
-// ----- grid layers -------------------------------------------------------
-// The same rows as the ship page, in a block folded under the layer bar.
+// ----- grid and track layers ---------------------------------------------
+// The same rows as the ship page, in a block folded under the layer bar. In ship mode
+// the track layers are clipped to the page clock like on the ship page; in shore mode
+// there is no ship clock and they are drawn whole.
 
 const grids = createGridLayers({ handle, storage: window.localStorage });
-function renderGrids() {
-  renderGridRows(document, $("grid-rows"), grids, { onChange: renderGrids });
-  const ready = grids.rows().filter((r) => r.status === "ready").length;
-  $("grid-fold").textContent = `grids (${ready})`;
+const tracks = createTrackLayers({
+  handle,
+  storage: window.localStorage,
+  fetchData: api.trackData,
+  now: () => (shipMode ? live.now().getTime() / 1000 : null),
+});
+function renderLayerRows() {
+  renderGridRows(document, $("grid-rows"), grids, { onChange: renderLayerRows });
+  renderTrackRowsQuiet();
+  const ready = [...grids.rows(), ...tracks.rows()].filter((r) => r.status === "ready").length;
+  $("grid-fold").textContent = `layers (${ready})`;
 }
+// Redraw the track rows unless the viewer is typing in one of them (a fixed range or
+// the near-ship hours), which a redraw would interrupt.
+function renderTrackRowsQuiet() {
+  const box = $("track-rows");
+  if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  renderTrackRows(document, box, tracks, { onChange: renderLayerRows });
+}
+// `listing` is the /api/layers object, fetched on boot and carried by every layers event.
 function applyGridListing(listing) {
   grids.apply(listing);
-  renderGrids();
+  // the rows show the new data's range once it is drawn, or the fetch's error
+  tracks.apply(listing).then(renderLayerRows);
+  renderLayerRows();
 }
-$("grid-rows").hidden = localStorage.getItem("modcruise:editor:gridfold") !== "open";
+$("layer-rows").hidden = localStorage.getItem("modcruise:editor:gridfold") !== "open";
 $("grid-fold").addEventListener("click", () => {
-  const rows = $("grid-rows");
+  const rows = $("layer-rows");
   rows.hidden = !rows.hidden;
   localStorage.setItem("modcruise:editor:gridfold", rows.hidden ? "closed" : "open");
 });
 api.layers().then(applyGridListing).catch((e) => showError(`layers: ${e.message}`));
+// the track layers' clip and range follow the clock once a minute
+setInterval(() => {
+  tracks.tick();
+  renderLayerRows();
+}, 60000);
 
-// The value readout rides on the editor's readout line through editing.js.
+// The value readout rides on the editor's readout line through editing.js. The track
+// segment under the cursor is read from the map at once; the grids take one request
+// for every visible grid layer, at most five a second, and the last response wins.
 let gridReadoutSeq = 0;
 const updateGridReadout = throttled((ev) => {
+  const trackText = tracks.readout(handle.trackFeatureAt(ev.point));
   const sel = grids.visibleSel();
+  const seq = ++gridReadoutSeq;
   if (!sel) {
-    window.editor?.setGridReadout?.("");
+    window.editor?.setGridReadout?.(trackText);
     return;
   }
-  const seq = ++gridReadoutSeq;
   const { lat, lng } = ev.lngLat;
   api
     .layerValues(lat, lng, sel)
     .then((values) => {
-      if (seq === gridReadoutSeq) window.editor?.setGridReadout?.(grids.readout(values));
+      if (seq === gridReadoutSeq) window.editor?.setGridReadout?.([trackText, grids.readout(values)].filter(Boolean).join(" · "));
     })
     .catch(() => {});
 }, 200);
 handle.on("mousemove", updateGridReadout);
 handle.on("mouseout", () => updateGridReadout.cancel());
 
-export { state, handle, ui, cruise, api, live, recompute, renderAll, banner, grids };
-window.editor = { state, handle, ui, cruise, api, live, renderAll, moveItemTo, flashRow, banner, grids };
+export { state, handle, ui, cruise, api, live, recompute, renderAll, banner, grids, tracks };
+window.editor = { state, handle, ui, cruise, api, live, renderAll, moveItemTo, flashRow, banner, grids, tracks };
 
 await boot();
 // a module that fails to load is reported, not swallowed: the editor would otherwise

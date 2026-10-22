@@ -385,7 +385,8 @@ table.fields td.group {
   font-size: 11px;
   padding: 4px;
   border-radius: 3px;
-  width: 274px;
+  /* wide enough for a track row's range buttons beside their label */
+  width: 300px;
   max-height: 45vh;
   overflow-y: auto;
 }

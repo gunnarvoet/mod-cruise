@@ -11,7 +11,9 @@
 
 .grid-row {
   display: grid;
-  grid-template-columns: 16px 1fr auto;
+  /* the body column may shrink below its content, so a long variable title never
+     pushes the up and down buttons out of a narrow block */
+  grid-template-columns: 16px minmax(0, 1fr) auto;
   gap: 6px;
   align-items: start;
   padding: 4px 0;
@@ -126,12 +128,18 @@ html[data-layout="strip"] #status .block.toggles {
 
 .trk-lbl {
   min-width: 64px;
+  flex: none;
 }
 
 .trk-line select,
 .trk-line input[type="number"] {
   font-size: 11px;
   padding: 0 3px;
+}
+
+.trk-line select {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .trk-line input[type="number"] {
