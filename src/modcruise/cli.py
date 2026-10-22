@@ -100,6 +100,14 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("--no-footprint", action="store_true", help="no dashed outline on the map")
     g.add_argument("--interp", choices=["nearest", "linear"])
 
+    g = psub.add_parser("track", help="a netCDF track on a time dimension, plus its sidecar")
+    g.add_argument("dest", type=Path, help="a cruise directory or the layers folder")
+    g.add_argument("file", type=Path)
+    g.add_argument("--name", default=None, help="layer name, default the file stem")
+    g.add_argument("--title")
+    g.add_argument("--var", help="variable shown first")
+    g.add_argument("--gap-s", type=float, help="gap in seconds that breaks the line")
+
     s = sub.add_parser("layers", help="list the layers folder as the server sees it")
     s.add_argument("dest", type=Path, help="a cruise directory or the layers folder")
     return p
@@ -313,8 +321,21 @@ def _cmd_user(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_publish_track(a: argparse.Namespace) -> int:
+    from modcruise.publish import publish_track_file
+
+    info = publish_track_file(a.file, a.dest, a.name, title=a.title, var=a.var, gap_s=a.gap_s)
+    first, last = (_fmt_time(t) for t in info.time_range)
+    names = ", ".join(v.name for v in info.vars)
+    print(f"published {info.name}: {info.title}, {info.n} points, {first} to {last}, vars {names}")
+    return 0
+
+
 def _cmd_publish(a: argparse.Namespace) -> int:
     from modcruise.publish import publish_file
+
+    if a.publish_command == "track":
+        return _cmd_publish_track(a)
 
     info = publish_file(
         a.file,
@@ -350,6 +371,14 @@ def _cmd_layers(a: argparse.Namespace) -> int:
         return 1
     for e in listing["layers"]:
         status = e.get("status") or ""
+        if e.get("kind") == "track" and status == "ready":
+            first, last = (_fmt_time(datetime.fromisoformat(t)) for t in e["time_range"])
+            names = ", ".join(v["name"] for v in e["vars"])
+            print(
+                f"{e['name']:20} {'track':9} {status:9} {e['n']} points  {first} to {last}  "
+                f"vars {names}"
+            )
+            continue
         tail = f" · {e['error']}" if e.get("error") else ""
         print(
             f"{e['name']:20} {str(e.get('kind') or ''):9} {status:9} {e.get('title') or ''}{tail}"

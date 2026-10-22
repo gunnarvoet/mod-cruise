@@ -12,6 +12,7 @@ Layout::
 
 import json
 import os
+import re
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -91,8 +92,22 @@ def _toml_value(v) -> str:
     raise TypeError(f"cannot write {type(v).__name__} to TOML")
 
 
-def _table_lines(table: dict) -> list[str]:
-    return [f"{k} = {_toml_value(v)}" for k, v in table.items() if v is not None]
+def _toml_key(k: str) -> str:
+    return k if re.fullmatch(r"[A-Za-z0-9_-]+", k) else _toml_value(k)
+
+
+def _table_lines(table: dict, path: str | None = None) -> list[str]:
+    """The lines of one table: its scalars, then each dict value as a ``[path.key]`` sub-table."""
+    lines = [
+        f"{_toml_key(k)} = {_toml_value(v)}"
+        for k, v in table.items()
+        if v is not None and not isinstance(v, dict)
+    ]
+    for k, v in table.items():
+        if isinstance(v, dict):
+            sub = f"{path}.{_toml_key(k)}" if path else _toml_key(k)
+            lines += ["", f"[{sub}]", *_table_lines(v, sub)]
+    return lines
 
 
 def _write_toml(data: dict, path: Path) -> None:
@@ -100,7 +115,7 @@ def _write_toml(data: dict, path: Path) -> None:
 
     ``None`` values and empty lists are skipped, so a hand-written ``[[array]]``
     table can follow. Lists of scalars become inline arrays. Lists of dicts become
-    arrays of tables. Tables nest one level only.
+    arrays of tables. A dict inside a table becomes a ``[parent.child]`` table, to any depth.
     """
     lines: list[str] = []
     tables: list[tuple[str, dict]] = []
@@ -115,7 +130,7 @@ def _write_toml(data: dict, path: Path) -> None:
         else:
             lines.append(f"{k} = {_toml_value(v)}")
     for name, table in tables:
-        lines += ["", f"[{name}]", *_table_lines(table)]
+        lines += ["", f"[{_toml_key(name)}]", *_table_lines(table, _toml_key(name))]
     for name, rows in arrays:
         for row in rows:
             lines += ["", f"[[{name}]]", *_table_lines(row)]

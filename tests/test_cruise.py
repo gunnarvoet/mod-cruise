@@ -262,3 +262,21 @@ def test_atomic_write_does_not_touch_the_process_umask(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "umask", boom)
     _write_text_atomic(tmp_path / "t.txt", "x\n")
     assert (tmp_path / "t.txt").stat().st_mode & 0o777 == 0o666 & ~mask
+
+
+def test_write_toml_nests_tables_of_tables(tmp_path):
+    import tomllib
+
+    from modcruise.cruise import _write_toml
+
+    data = {
+        "title": "T",
+        "vars": {"sst": {"cmap": "plasma", "vmin": 1.5}, "sss": {"unit": "psu", "cmap": None}},
+        "plain": {"a": 1},
+    }
+    _write_toml(data, tmp_path / "x.toml")
+    assert tomllib.loads((tmp_path / "x.toml").read_text()) == {
+        "title": "T",
+        "vars": {"sst": {"cmap": "plasma", "vmin": 1.5}, "sss": {"unit": "psu"}},
+        "plain": {"a": 1},
+    }

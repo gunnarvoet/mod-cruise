@@ -37,7 +37,7 @@ from modcruise.models import (
     WorkBlock,
 )
 from modcruise.pod import plan_of_day
-from modcruise.publish import publish_file, publish_grid
+from modcruise.publish import publish_file, publish_grid, publish_track
 from modcruise.schedule import Schedule, ScheduleError, compute_schedule, drop_preview
 from modcruise.zones import check_zones
 
@@ -85,4 +85,5 @@ __all__ = [
     "project",
     "publish_file",
     "publish_grid",
+    "publish_track",
 ]
