@@ -413,12 +413,15 @@ def test_track_rewrite_changes_stamp_and_data(tmp_path, track_file):
     assert r.listing()["layers"][0]["n"] == 240
 
 
-def test_track_data_is_computed_once_per_entry(tmp_path, track_file):
+def test_track_body_is_computed_once_per_entry(tmp_path, track_file):
     r, _ = _registry(tmp_path, lambda: 0.0)
     _drop(tmp_path, track_file)
     r.scan(force=True)
-    assert r.track_data("ship") is r.track_data("ship")
-    assert r.track_data("nope") is None
+    assert r.track_body("ship", False) is r.track_body("ship", False)
+    assert r.track_body("ship", True) is r.track_body("ship", True)
+    assert r.track_data("nope") is None and r.track_body("nope", True) is None
+    # the bodies are kept, the list dict they were built from is not
+    assert set(r.entry("ship").cache) == {"json", "gzip"}
 
 
 def test_track_removed(tmp_path, track_file):
@@ -448,6 +451,9 @@ def test_unopenable_file_stays_grid(tmp_path):
     r.scan(force=True)
     e = r.listing()["layers"][0]
     assert e["kind"] == "grid" and e["status"] == "error"
+    # the grid reader's own message: the name, then the first line of the cause
+    assert e["error"].startswith("junk: ")
+    assert "\n" not in e["error"] and len(e["error"]) <= len("junk: ") + 200
 
 
 def test_listing_mixes_grids_and_tracks(tmp_path, sst_file, track_file):

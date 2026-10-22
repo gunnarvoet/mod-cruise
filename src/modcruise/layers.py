@@ -339,9 +339,12 @@ class LayerRegistry:
             kind: Literal["grid", "track"] = "grid"
             try:
                 src = self._source(name, stamp, path)
-                with xr.open_dataset(src) as ds:
-                    if is_track(ds):
-                        kind = "track"
+                try:
+                    with xr.open_dataset(src) as ds:
+                        if is_track(ds):
+                            kind = "track"
+                except Exception:  # noqa: BLE001
+                    pass  # stays a grid: GridFile.open reports it in the layer list's form
                 if kind == "track":
                     track = TrackFile.open(
                         src, name, load_track_sidecar(sidecar), self.config.max_track_points
@@ -418,25 +421,29 @@ class LayerRegistry:
         except ValueError:
             return None
 
-    def track_data(self, name: str) -> dict | None:
-        """The columnar data of a ready track, computed once per entry; ``None`` otherwise."""
+    def _ready_track(self, name: str) -> GridEntry | None:
         e = self._entries.get(name)
         if e is None or e.status != "ready" or e.track is None:
             return None
-        data = e.cache.get("data")
-        if data is None:
-            data = e.cache["data"] = e.track.data()
-        return data
+        return e
+
+    def track_data(self, name: str) -> dict | None:
+        """The columnar data of a ready track, built on each call; ``None`` otherwise."""
+        e = self._ready_track(name)
+        return None if e is None else e.track.data()
 
     def track_body(self, name: str, compressed: bool) -> bytes | None:
-        """The JSON body of `track_data`, gzipped or plain, kept on the entry."""
-        e = self._entries.get(name)
-        data = self.track_data(name)
-        if e is None or data is None:
+        """The JSON body of `track_data`, gzipped or plain, kept on the entry.
+
+        Only the bytes are kept: the list dict they are built from is several times
+        larger and is dropped once encoded.
+        """
+        e = self._ready_track(name)
+        if e is None:
             return None
         raw = e.cache.get("json")
         if raw is None:
-            raw = e.cache["json"] = json.dumps(data, separators=(",", ":")).encode()
+            raw = e.cache["json"] = json.dumps(e.track.data(), separators=(",", ":")).encode()
         if not compressed:
             return raw
         zipped = e.cache.get("gzip")
