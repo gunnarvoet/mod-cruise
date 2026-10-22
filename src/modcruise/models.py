@@ -464,6 +464,7 @@ class LayersConfig(BaseModel):
     settle_s: float = Field(default=4.0, ge=0)
     cache_mb: int = Field(default=512, ge=16)
     max_steps: int = Field(default=200, ge=1)
+    max_track_points: int = Field(default=200_000, ge=2)
 
 
 class CruiseConfig(BaseModel):

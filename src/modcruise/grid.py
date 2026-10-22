@@ -83,27 +83,42 @@ class GridSidecar(BaseModel):
         return self
 
 
-def load_sidecar(path: Path) -> GridSidecar:
-    """The sidecar at ``path``, or the empty model when there is none.
+def load_sidecar[SidecarT: BaseModel](
+    path: Path,
+    model: type[SidecarT] = GridSidecar,  # type: ignore[assignment]
+    error: type[Exception] = GridError,
+) -> SidecarT:
+    """The sidecar at ``path`` as ``model``, or the empty model when there is none.
+
+    Parameters
+    ----------
+    path : Path
+        The ``<name>.toml`` file.
+    model : type[BaseModel]
+        The sidecar model to validate against; grids by default.
+    error : type[Exception]
+        What to raise for a bad file; `GridError` by default.
 
     Raises
     ------
     GridError
-        Naming the file and the key for a bad key or value.
+        Or ``error``, naming the file and the full dotted key for a bad key or value.
     """
     path = Path(path)
     if not path.is_file():
-        return GridSidecar()
+        return model()
     try:
         data = tomllib.loads(path.read_text())
     except (tomllib.TOMLDecodeError, OSError) as e:
-        raise GridError(f"{path.name}: {e}") from e
+        raise error(f"{path.name}: {e}") from e
     try:
-        return GridSidecar.model_validate(data)
+        return model.model_validate(data)
     except ValidationError as e:
         errs = e.errors()
-        keys = ", ".join(str(x["loc"][0]) if x["loc"] else "sidecar" for x in errs)
-        raise GridError(f"{path.name}: {keys}: {errs[0]['msg']}") from e
+        keys = ", ".join(
+            ".".join(str(k) for k in x["loc"]) if x["loc"] else "sidecar" for x in errs
+        )
+        raise error(f"{path.name}: {keys}: {errs[0]['msg']}") from e
 
 
 @dataclass(frozen=True)
@@ -193,17 +208,40 @@ def _is_meter_unit(units) -> bool:
     return u.startswith(("m", "km")) and "degree" not in u
 
 
-def _find_coord(ds: xr.Dataset, standard: str, axis: str, units: frozenset, names) -> str | None:
-    for c in ds.coords:
+def _find_coord(
+    ds: xr.Dataset,
+    standard: str,
+    axis: str,
+    units: frozenset,
+    names,
+    search_vars: bool = False,
+) -> str | None:
+    """The name of the variable that is the ``standard`` coordinate, or None.
+
+    Coordinates are searched first by attributes, then by ``names``. With
+    ``search_vars`` the data variables are searched too, after the coordinates:
+    a track's latitude and longitude are written either way.
+    """
+    pools = [ds.coords, ds.data_vars] if search_vars else [ds.coords]
+    for pool in pools:
+        found = _find_by_attrs(ds, pool, standard, axis, units)
+        if found is not None:
+            return found
+    for pool in pools:
+        for n in names:
+            if n in pool:
+                return n
+    return None
+
+
+def _find_by_attrs(ds: xr.Dataset, pool, standard: str, axis: str, units: frozenset) -> str | None:
+    for c in pool:
         a = ds[c].attrs
         if a.get("standard_name") == standard or a.get("units") in units:
             return str(c)
         # a CF axis attribute alone is not enough: projected grids carry axis X/Y in meters
         if a.get("axis") == axis and not _is_meter_unit(a.get("units", "")):
             return str(c)
-    for n in names:
-        if n in ds.coords:
-            return n
     return None
 
 

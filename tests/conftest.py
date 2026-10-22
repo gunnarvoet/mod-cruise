@@ -59,6 +59,43 @@ def sst_file_360(tmp_path_factory):
     return p
 
 
+# track layer files ---------------------------------------------------------
+
+
+def _track_dataset(n=180, start="2025-10-26T08:00", lat_as_coord=False):
+    """A one-minute underway track of ``n`` points with ``sst`` (18 to 19) and ``sss``.
+
+    Latitude and longitude are data variables with units attributes, or coordinates
+    of the time dimension with ``lat_as_coord``.
+    """
+    time = np.datetime64(start, "ns") + np.arange(n) * np.timedelta64(60, "s")
+    i = np.arange(n)
+    lat = ("time", 30.0 + 0.001 * i, {"units": "degrees_north"})
+    lon = ("time", -20.0 + 0.001 * i, {"units": "degrees_east"})
+    data_vars = {
+        "sst": (
+            "time",
+            18.0 + i / max(n - 1, 1),
+            {"long_name": "Sea surface temperature", "units": "degC"},
+        ),
+        "sss": ("time", 36.0 + 0.1 * np.sin(i / 10.0), {"long_name": "Salinity", "units": "psu"}),
+    }
+    coords = {"time": time}
+    if lat_as_coord:
+        coords.update(lat=lat, lon=lon)
+    else:
+        data_vars.update(lat=lat, lon=lon)
+    return xr.Dataset(data_vars, coords=coords)
+
+
+@pytest.fixture(scope="session")
+def track_file(tmp_path_factory):
+    """A three-hour, one-minute track with ``sst`` and ``sss``; lat and lon are data variables."""
+    p = tmp_path_factory.mktemp("track") / "track.nc"
+    _track_dataset().to_netcdf(p)
+    return p
+
+
 @pytest.fixture(scope="session")
 def mb_file(tmp_path_factory):
     """A multibeam-like grid at 0.001 degrees, found by coordinate name, with a fill value."""
