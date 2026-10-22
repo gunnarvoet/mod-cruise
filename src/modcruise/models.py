@@ -442,6 +442,66 @@ class FeedConfig(BaseModel):
         return sorted(given & others - FEED_KEYS[self.kind])
 
 
+class UnderwayLayerConfig(BaseModel):
+    """The ``[underway_layer]`` section: the producer of the underway track layer.
+
+    Parameters
+    ----------
+    name : str
+        The layer name, the stem of ``<layers dir>/<name>.nc``.
+    ship, cruise_id, local_dir, mount_root, underway_src
+        As for the ``underway`` feed. A relative ``local_dir`` resolves against
+        the cruise directory.
+    gps : str
+        The ``underway`` source of the positions.
+    interval_s : float
+        Seconds between the end of one cycle and the start of the next.
+    bin_s : float
+        Bin width in seconds for the positions and every variable.
+    gap_s : float
+        Written into the sidecar: a longer gap breaks the line.
+    sources : dict of list of str
+        ``underway`` source name to the variables taken from it. A variable may
+        be named under one source only.
+    """
+
+    name: str = "underway"
+    ship: str
+    cruise_id: str
+    local_dir: Annotated[Path, BeforeValidator(_expand_path)]
+    mount_root: Annotated[Path, BeforeValidator(_expand_path)] = Path("/Volumes")
+    underway_src: Annotated[Path | None, BeforeValidator(_expand_path)] = None
+    gps: str = "gps"
+    interval_s: float = Field(default=300.0, gt=0)
+    bin_s: float = Field(default=60.0, gt=0)
+    gap_s: float = Field(default=300.0, gt=0)
+    sources: dict[str, list[str]] = Field(min_length=1)
+
+    @field_validator("name")
+    @classmethod
+    def _layer_name(cls, v: str) -> str:
+        from modcruise.grid import NAME_RE
+
+        if not NAME_RE.match(v):
+            raise ValueError(f"layer name {v!r}: use letters, digits, '_', '.', '-'")
+        return v
+
+    @field_validator("sources")
+    @classmethod
+    def _one_source_per_variable(cls, v: dict[str, list[str]]) -> dict[str, list[str]]:
+        seen: dict[str, str] = {}
+        for source, names in v.items():
+            if not names:
+                raise ValueError(f"source {source} lists no variables")
+            for name in names:
+                if name in ("time", "lat", "lon"):
+                    raise ValueError(f"source {source}: {name} is not a variable to take")
+                if name in seen:
+                    raise ValueError(f"variable {name} named under {seen[name]} and {source}")
+                seen[name] = source
+        return v
+
+
 class ProjectionConfig(BaseModel):
     """The ``[projection]`` section: on-station detection and the ETA speed rule."""
 
@@ -479,6 +539,7 @@ class CruiseConfig(BaseModel):
     bathymetry: list[GridSpec] = Field(default_factory=list)
     basemap: BasemapConfig = Field(default_factory=BasemapConfig)
     feed: FeedConfig | None = None
+    underway_layer: UnderwayLayerConfig | None = None
     projection: ProjectionConfig = Field(default_factory=ProjectionConfig)
     layers: LayersConfig = Field(default_factory=LayersConfig)
     #: Raw key names of the ``[feed]`` table as read from disk, for `FeedConfig.unused_keys`.

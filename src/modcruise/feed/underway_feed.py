@@ -20,15 +20,18 @@ from modcruise.feed import MS_TO_KN, PositionRecord
 log = logging.getLogger("modcruise.feed")
 
 
-def import_underway(underway_src: Path | None):
-    """Import ``underway``, inserting ``underway_src`` into ``sys.path`` first when given."""
+def import_underway(underway_src: Path | None, section: str = "feed"):
+    """Import ``underway``, inserting ``underway_src`` into ``sys.path`` first when given.
+
+    ``section`` names the config table in the error message.
+    """
     if underway_src is not None and str(underway_src) not in sys.path:
         sys.path.insert(0, str(underway_src))
     try:
         import underway
     except ImportError as e:
         raise RuntimeError(
-            "underway not importable; set [feed] underway_src to the underway src directory "
+            f"underway not importable; set [{section}] underway_src to the underway src directory "
             f"(tried: {underway_src or 'none'})"
         ) from e
     return underway

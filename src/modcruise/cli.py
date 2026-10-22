@@ -108,6 +108,12 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("--var", help="variable shown first")
     g.add_argument("--gap-s", type=float, help="gap in seconds that breaks the line")
 
+    s = sub.add_parser(
+        "underway-layer", help="write the underway track layer every interval_s seconds"
+    )
+    s.add_argument("dir", type=Path)
+    s.add_argument("--once", action="store_true", help="run one cycle and exit")
+
     s = sub.add_parser("layers", help="list the layers folder as the server sees it")
     s.add_argument("dest", type=Path, help="a cruise directory or the layers folder")
     return p
@@ -386,7 +392,35 @@ def _cmd_layers(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_underway_layer(a: argparse.Namespace) -> int:
+    import asyncio
+    import logging
+
+    from modcruise import underway_layer
+
+    c = Cruise.open(a.dir)
+    cfg = c.config.underway_layer
+    if cfg is None:
+        print("error: no [underway_layer] section in cruise.toml", file=sys.stderr)
+        return 1
+    # relative paths resolve against the cruise directory
+    paths = {"local_dir": cfg.local_dir, "underway_src": cfg.underway_src}
+    cfg = cfg.model_copy(
+        update={k: c.path / p for k, p in paths.items() if p is not None and not p.is_absolute()}
+    )
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    try:
+        info = asyncio.run(underway_layer.run(cfg, c.layers_dir, once=a.once))
+    except KeyboardInterrupt:
+        return 0
+    except (RuntimeError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0 if info is not None else 1
+
+
 _COMMANDS = {
+    "underway-layer": _cmd_underway_layer,
     "publish": _cmd_publish,
     "layers": _cmd_layers,
     "user": _cmd_user,
