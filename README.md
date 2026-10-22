@@ -307,18 +307,20 @@ Each viewer chooses, per layer and per variable, and the browser remembers it:
 - range: `shown` takes the 2nd to 98th percentile of the points drawn, `near ship` the same for
   the last 3 hours (the field below the buttons changes this) ending at the newest drawn point,
   and `fixed` takes a typed minimum and maximum.
-- colormap: `viridis`, `plasma`, `cividis`, `RdYlBu_r` or `coolwarm`.
+- colormap: `viridis`, `plasma`, `cividis`, `RdYlBu_r` or `coolwarm`, plus the sidecar's own
+  colormap when it is another.
 
-The percentiles skip missing values, so a fill value or a spike does not wash out a 0.2 degree
-front. Without a sidecar a variable starts in `shown` mode with viridis, and its default range
-is the 2nd to 98th percentile of the whole record. The rows order like the grid rows, and the
-order is remembered per browser. A file that cannot be opened at all is listed
-among the grid rows with its error. A track file with a bad sidecar shows in the track rows with
-the error.
+The 2nd to 98th percentile range ignores missing values (NaN, decoded fill values, values
+outside the valid range) and the extreme 2% at each end. Without a sidecar a variable starts in
+`shown` mode with viridis. Its default range is the 2nd to 98th percentile of the whole record.
+The rows order like the grid rows. The browser remembers the order. A file that cannot be
+opened at all is listed among the grid rows with its error. A track file with a bad sidecar
+shows in the track rows with the error.
 
 A record longer than `max_track_points` (default 200,000) is thinned by averaging in time bins
 of the smallest whole number of minutes that gives at most that many bins. A week at 1 Hz
-(604,800 points) loads as 10,080 one-minute bins.
+(604,800 points) loads as 10,080 one-minute bins. The default range of a thinned file is taken
+over the bin means.
 
 ```toml
 [layers]
@@ -398,7 +400,8 @@ unit = "degC"
 cmap = "plasma"
 ```
 
-A variable may be listed under one source only. The producer rewrites `<name>.toml` every
+A variable may be listed under one source only. An `[underway_layer.vars.<name>]` table for a
+variable not listed under any source is a config error. The producer rewrites `<name>.toml` every
 cycle, so styles for a produced layer go in `[underway_layer.vars.<name>]`. A hand edit of the
 sidecar is lost on the next cycle. Titles and units not given there come from the variable's
 attributes in the `underway` data.
@@ -412,4 +415,7 @@ Each cycle prints one line, `wrote underway: N points to <time> UTC (x.x s)` or
 `nothing written: <reason> (x.x s)`. A failed sync, an unreadable source, or a listed variable
 the source lacks is logged to stderr and the cycle continues with what it has. In port with the
 pump off the line breaks at the gap, and the file still has positions. A GPS or source name the
-ship does not have stops the command at start with the list of names available.
+ship does not have stops the command at start with the list of names available. The layers
+folder must exist. The producer never creates it, so with the share unmounted nothing lands on
+local disk under the mountpoint. Each cycle then reports
+`nothing written: layers folder <path> missing`, and `--once` exits 1.
