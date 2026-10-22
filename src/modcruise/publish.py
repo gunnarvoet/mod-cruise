@@ -19,10 +19,18 @@ from modcruise.trackfile import TrackFile, TrackInfo, TrackSidecar
 STYLE_KEYS = ("title", "var", "cmap", "vmin", "vmax", "unit", "opacity", "footprint", "interp")
 
 
-def layers_dir_for(dest: Path | str) -> Path:
-    """The layers folder: a cruise directory's ``[layers] dir``, else ``dest`` itself."""
+def resolve_layers_dir(dest: Path | str) -> Path:
+    """The layers folder: a cruise directory's ``[layers] dir``, else ``dest`` itself.
+
+    Nothing is created; `layers_dir_for` also makes the folder.
+    """
     dest = Path(dest)
-    d = Cruise.open(dest).layers_dir if (dest / "cruise.toml").is_file() else dest
+    return Cruise.open(dest).layers_dir if (dest / "cruise.toml").is_file() else dest
+
+
+def layers_dir_for(dest: Path | str) -> Path:
+    """The layers folder of `resolve_layers_dir`, made when it does not exist."""
+    d = resolve_layers_dir(dest)
     d.mkdir(parents=True, exist_ok=True)
     return d
 

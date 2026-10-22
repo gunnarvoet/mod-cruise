@@ -7,7 +7,9 @@ its own process, so a crash or a long first read never touches the server.
 
 A sync failure, a source that fails to read, and a listed variable a source does
 not have are logged and the cycle goes on with what it has. Nothing is written
-when there is no GPS data or the write fails; the next cycle tries again.
+when there is no GPS data, the layers folder is missing (an unmounted share), or
+the write fails; the next cycle tries again. The folder is never created here, so
+with the share unmounted nothing lands on local disk under the mountpoint.
 """
 
 import asyncio
@@ -22,7 +24,7 @@ import xarray as xr
 
 from modcruise.feed.underway_feed import import_underway
 from modcruise.models import UnderwayLayerConfig
-from modcruise.publish import publish_track
+from modcruise.publish import publish_track, resolve_layers_dir
 from modcruise.trackfile import TrackInfo
 
 log = logging.getLogger("modcruise.underway_layer")
@@ -159,12 +161,18 @@ def _sidecar_vars(cfg: UnderwayLayerConfig, ds: xr.Dataset) -> dict[str, dict]:
 def _cycle(
     cfg: UnderwayLayerConfig, cruise, layers_dir: Path, warned: set | None = None
 ) -> tuple[TrackInfo | None, str]:
-    """One cycle; returns the written track or None, and the line to report."""
+    """One cycle; returns the written track or None, and the line to report.
+
+    ``layers_dir`` is the layers folder itself, already resolved.
+    """
     names = list(dict.fromkeys([cfg.gps, *cfg.sources]))
     try:
         cruise.sync(*names)
     except Exception as e:  # SyncError, OSError: keep going with what is on disk
         log.warning("underway sync failed: %s", e)
+    if not layers_dir.is_dir():
+        # an unmounted share: publish_track would make the folder on local disk
+        return None, f"nothing written: layers folder {layers_dir} missing"
     data = {}
     for name in names:
         try:
@@ -215,9 +223,10 @@ def cycle(
     Returns
     -------
     TrackInfo or None
-        None when there is no GPS data or the write failed.
+        None when there is no GPS data, the layers folder does not exist, or the
+        write failed.
     """
-    return _cycle(cfg, cruise, layers_dir, warned)[0]
+    return _cycle(cfg, cruise, resolve_layers_dir(layers_dir), warned)[0]
 
 
 def _print(line: str) -> None:
@@ -272,11 +281,12 @@ async def run(
                 f"choose from {', '.join(sorted(known))}"
             )
     warned: set[tuple[str, str]] = set()  # a skipped variable is logged once per process
+    folder = resolve_layers_dir(layers_dir)
     while True:
         t0 = time.monotonic()
         try:
             # the share copy and the parse block, so they run off the event loop
-            info, line = await asyncio.to_thread(_cycle, cfg, cruise, Path(layers_dir), warned)
+            info, line = await asyncio.to_thread(_cycle, cfg, cruise, folder, warned)
         except Exception as e:
             if once:
                 raise

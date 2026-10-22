@@ -224,8 +224,18 @@ def test_cycle_write_failure_returns_none(tmp_path, monkeypatch, caplog):
     assert "disk full" in caplog.text
 
 
-def test_cycle_message_names_the_reason():
-    info, msg = ul._cycle(_cfg(), FakeCruise(_data(gps=_empty())), Path("/nonexistent"))
+def test_cycle_without_layers_folder_writes_nothing(tmp_path):
+    # the share is not mounted: nothing may land on local disk under the mountpoint
+    folder = tmp_path / "mnt" / "layers"
+    cruise = FakeCruise(_data())
+    info, msg = ul._cycle(_cfg(), cruise, folder)
+    assert info is None and msg == f"nothing written: layers folder {folder} missing"
+    assert not (tmp_path / "mnt").exists()
+    assert cruise.synced == [("gps", "tsg", "sbe38")] and cruise.reads == []
+
+
+def test_cycle_message_names_the_reason(tmp_path):
+    info, msg = ul._cycle(_cfg(), FakeCruise(_data(gps=_empty())), tmp_path)
     assert info is None and "no GPS" in msg
 
 
@@ -270,6 +280,32 @@ async def test_run_loops_with_interval(tmp_path):
             report=lambda s: None,
         )
     assert slept == [120, 120] and len(cruise.synced) == 2
+
+
+async def test_run_waits_for_a_missing_layers_folder(tmp_path):
+    folder, lines, slept = tmp_path / "layers", [], []
+
+    class Stop(Exception):
+        pass
+
+    async def sleep(s):
+        slept.append(s)
+        if len(slept) == 1:
+            folder.mkdir()  # the share comes back
+        else:
+            raise Stop
+
+    with pytest.raises(Stop):
+        await ul.run(
+            _cfg(),
+            folder,
+            sleep=sleep,
+            make_cruise=lambda cfg: FakeCruise(_data()),
+            report=lines.append,
+        )
+    assert lines[0].startswith(f"nothing written: layers folder {folder} missing (")
+    assert lines[1].startswith("wrote underway: 10 points")
+    assert (folder / "underway.nc").is_file()
 
 
 async def test_run_rejects_unknown_source(tmp_path):
@@ -507,6 +543,16 @@ def test_cli_underway_layer_once_nothing_written(tmp_path, monkeypatch, capsys):
     assert "no GPS" in capsys.readouterr().out
 
 
+def test_cli_underway_layer_once_without_layers_folder(tmp_path, monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "underway", _fake_underway(_data()))
+    _cli_cruise(tmp_path)
+    (tmp_path / "layers").rmdir()
+    assert main(["underway-layer", str(tmp_path), "--once"]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith(f"nothing written: layers folder {tmp_path / 'layers'} missing")
+    assert not (tmp_path / "layers").exists()
+
+
 def test_cli_underway_layer_needs_section(tmp_path, capsys):
     Cruise.init(tmp_path, m.CruiseConfig(name="T", ship="S", cruise_id="X"))
     assert main(["underway-layer", str(tmp_path), "--once"]) == 1
@@ -545,6 +591,7 @@ async def test_real_underway_on_a_day_of_sikuliaq(tmp_path, monkeypatch):
         sources={"tsg": ["sst", "sss"]},
     )
     layers = tmp_path / "layers"
+    layers.mkdir()
     info = await ul.run(cfg, layers, once=True, report=lambda s: None)
     assert info is not None and 1300 <= info.n <= 1440
     assert {v.name for v in info.vars} == {"sst", "sss"}
