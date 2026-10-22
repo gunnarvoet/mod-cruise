@@ -279,3 +279,137 @@ The server copies each settled file into `cache/layers/` and renders tiles from 
 overwriting a file in place is safe. A restart or a sidecar edit reuses the copy. A change is
 detected by file time and size: a rewrite with the same size in the same second is picked up
 on the next server start or by `modcruise layers`.
+
+## Track layers
+
+A netCDF file with latitude, longitude and underway variables along one time dimension, copied
+into the layers folder, is drawn on both pages as a line colored by one variable. A file counts
+as a track when latitude and longitude are one-dimensional on the same time dimension. Any other
+file goes to the grid reader. The line is 5 px wide and drawn above the ship's own track. On the
+ship page the line is clipped to the page clock and refreshed once a minute, so a replay draws
+only what the ship has sailed. Every numeric variable on the time dimension becomes a choice in
+the Layers block. Points without a time or a position are dropped, and a variable's
+`valid_min`, `valid_max` and `valid_range` attributes turn out-of-range values into gaps. The
+line breaks where the time between points exceeds `gap_s` or a value is missing. A track that
+crosses the antimeridian is listed as an error.
+
+```
+layers/
+  underway.nc              # a track layer named underway
+  underway.toml            # its optional sidecar
+  dy202-sbe38.nc           # a track layer without a sidecar
+```
+
+Each viewer chooses, per layer and per variable, and the browser remembers it:
+
+- show: `all` points, the last `24 h`, or the last `6 h` (counted from the page clock on the
+  ship page).
+- range: `shown` takes the 2nd to 98th percentile of the points drawn, `near ship` the same for
+  the last 3 hours (the field below the buttons changes this) ending at the newest drawn point,
+  and `fixed` takes a typed minimum and maximum.
+- colormap: `viridis`, `plasma`, `cividis`, `RdYlBu_r` or `coolwarm`.
+
+The percentiles skip missing values, so a fill value or a spike does not wash out a 0.2 degree
+front. Without a sidecar a variable starts in `shown` mode with viridis, and its default range
+is the 2nd to 98th percentile of the whole record. The rows order like the grid rows, and the
+order is remembered per browser. A file that cannot be opened at all is listed
+among the grid rows with its error. A track file with a bad sidecar shows in the track rows with
+the error.
+
+A record longer than `max_track_points` (default 200,000) is thinned by averaging in time bins
+of the smallest whole number of minutes that gives at most that many bins. A week at 1 Hz
+(604,800 points) loads as 10,080 one-minute bins.
+
+```toml
+[layers]
+max_track_points = 200000
+```
+
+The sidecar, every key optional:
+
+```toml
+title = "DY202 hull temperature"
+var = "sst"                 # variable shown first
+gap_s = 300                 # seconds between points that break the line, default 300
+
+[vars.sst]                  # one table per variable, every key optional
+title = "Hull temperature"  # default the variable's long_name, else its name
+unit = "degC"               # default the variable's units attribute
+cmap = "plasma"             # default viridis, any matplotlib colormap
+vmin = 26                   # both vmin and vmax: the layer opens in fixed mode
+vmax = 29
+```
+
+A table for a variable that is not in the file is an error. Without `vmin` and `vmax` the
+percentile range of the record applies.
+
+From Python and the shell:
+
+```python
+from modcruise import publish_track
+
+publish_track(
+    df,                       # a DataFrame with a DatetimeIndex and lat, lon columns, or a Dataset
+    "/mnt/share/layers",
+    "dy202-sbe38",
+    title="DY202 hull temperature",
+    var="sst",
+    gap_s=300,
+    vars={"sst": {"title": "Hull temperature", "unit": "degC", "cmap": "plasma"}},
+)
+```
+
+```sh
+uv run modcruise publish track JC2611 sst-track.nc --title "Hull temperature" --gap-s 300
+```
+
+`publish_track` and `modcruise publish track` check the file with the track reader before it
+lands in the folder and raise when it would be listed as an error. The command takes `--name`,
+`--title`, `--var` and `--gap-s`. Per-variable styles go in the `vars` argument, or in the
+sidecar by hand for a file copied with `cp`. `modcruise layers` lists tracks with their point
+count, time span and variables.
+
+### Underway layer
+
+`modcruise underway-layer` builds a track layer from the ship's `underway` data and rewrites it
+every cycle. It runs as its own process beside `modcruise serve` and reads the cruise's
+data through the `underway` package, as the feed adapter `kind = "underway"` does.
+
+```toml
+[underway_layer]
+name = "underway"            # layer name, the file layers/underway.nc
+ship = "discovery"
+cruise_id = "DY202"
+local_dir = "underway-data"  # relative paths resolve against the cruise directory
+mount_root = "/Volumes"
+underway_src = "/home/gunnar/Projects/python/underway/src"
+gps = "gps"                  # underway source for the positions
+interval_s = 300             # seconds between cycles
+bin_s = 60                   # bin width of positions and variables
+gap_s = 300                  # written to the sidecar
+
+[underway_layer.sources]     # underway source = variables taken from it
+tsg = ["sst", "sss"]
+sbe38 = ["sst_hull"]
+
+[underway_layer.vars.sst]    # optional styles, same keys as a sidecar [vars.<name>]
+title = "Surface temperature"
+unit = "degC"
+cmap = "plasma"
+```
+
+A variable may be listed under one source only. The producer rewrites `<name>.toml` every
+cycle, so styles for a produced layer go in `[underway_layer.vars.<name>]`. A hand edit of the
+sidecar is lost on the next cycle. Titles and units not given there come from the variable's
+attributes in the `underway` data.
+
+```sh
+uv run modcruise underway-layer JC2611          # cycle until Ctrl-C
+uv run modcruise underway-layer JC2611 --once   # one cycle, exit 1 when nothing was written
+```
+
+Each cycle prints one line, `wrote underway: N points to <time> UTC (x.x s)` or
+`nothing written: <reason> (x.x s)`. A failed sync, an unreadable source, or a listed variable
+the source lacks is logged to stderr and the cycle continues with what it has. In port with the
+pump off the line breaks at the gap, and the file still has positions. A GPS or source name the
+ship does not have stops the command at start with the list of names available.

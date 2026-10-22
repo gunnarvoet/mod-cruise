@@ -1,7 +1,7 @@
 # Track layers: design
 
 Date: 2026-10-21
-Status: approved for an unattended build on branch feature/track-layers, 2026-10-21. Calls made without the user are marked "My call".
+Status: implemented on branch feature/track-layers, 2026-10-21. Calls made without the user are marked "My call". Rulings during the build changed four statements below: the data route query is `?v=<stamp>`, not `?stamp=`; the route gzips itself and the app has no `GZipMiddleware`, so the SSE route is untouched; the producer takes variable titles and units from the dataset attributes, not from `underway.schema`; and `[underway_layer.vars.<name>]` tables (`title`, `unit`, `cmap`, `vmin`, `vmax`) were added, since the producer rewrites the sidecar every cycle. Not merged, not pushed.
 Builds on: `docs/specs/2026-10-19-grid-layers-design.md` (implemented on `main`), `docs/specs/2026-10-19-ship-mode-design.md` (implemented on `main`).
 
 ## Intent
