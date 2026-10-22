@@ -307,3 +307,22 @@ def test_variables_on_other_dimensions_are_ignored(tmp_path):
     ds["label"] = ("time", np.array(["a"] * 180))
     tf = _open(tmp_path, ds)
     assert [v.name for v in tf.info.vars] == ["sst", "sss"]
+
+
+def test_thinning_picks_the_smallest_whole_minute_bin(tmp_path):
+    # 1000 minutes at 1 s: 91-minute bins give 11 bins, 100-minute bins would give 11 too
+    # but are not the smallest that fit
+    n = 1000 * 60 + 1
+    time = np.datetime64("2025-10-26T08:00:00", "ns") + np.arange(n) * np.timedelta64(1, "s")
+    ds = xr.Dataset(
+        {
+            "v": ("time", np.arange(n, dtype=float)),
+            "lat": ("time", np.full(n, 30.0), {"units": "degrees_north"}),
+            "lon": ("time", np.full(n, -20.0), {"units": "degrees_east"}),
+        },
+        coords={"time": time},
+    )
+    tf = _open(tmp_path, ds, max_points=11)
+    assert tf.info.n == 11
+    # the last bin is partial, so its mean time is off the 91-minute grid
+    assert set(np.diff(tf.t)[:-1]) == {91 * 60}

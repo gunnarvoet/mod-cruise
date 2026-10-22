@@ -152,7 +152,9 @@ def _thin(
     if t.size <= max_points:
         return t, columns
     span = float(t[-1] - t[0])
-    minutes = max(1, math.ceil(span / 60.0 / (max_points - 1)))
+    # the smallest m with span // (60 m) + 1 <= max_points is floor(span / (60 max_points)) + 1;
+    # the loop only guards against floating point
+    minutes = max(1, math.floor(span / (60 * max_points)) + 1)
     while int(span // (60 * minutes)) + 1 > max_points:
         minutes += 1
     bins = ((t - t[0]) // (60 * minutes)).astype(np.int64)
