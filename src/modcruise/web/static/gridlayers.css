@@ -33,6 +33,10 @@
   font-size: 11px;
 }
 
+.track-age.stale {
+  color: var(--warn);
+}
+
 .grid-error {
   white-space: normal;
   word-break: break-word;

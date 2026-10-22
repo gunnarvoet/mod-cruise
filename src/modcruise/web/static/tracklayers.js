@@ -17,6 +17,19 @@ const HOUR = 3600;
 // how often the pages move the clip to the clock, in milliseconds
 export const TRACK_TICK_MS = 5000;
 
+// a newest drawn point older than this, in seconds, marks the row: the producer, the
+// share, or the sensor stopped
+export const TRACK_STALE_S = 15 * 60;
+
+// "<1 min", "14 min", "2 h 05 min", "3 d" for an age in seconds.
+export function ageText(s) {
+  const min = Math.floor(s / 60);
+  if (min < 1) return "<1 min";
+  if (min < 60) return `${min} min`;
+  if (min < 48 * 60) return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
+  return `${Math.floor(min / 1440)} d`;
+}
+
 // Whether `active` is a number input inside the rows `box`, where a redraw would eat the
 // typing. A checkbox or select keeps focus after a click too, but its change must redraw.
 export function typingIn(box, active) {
@@ -324,8 +337,16 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
       };
       if (e.status !== "ready") return { ...base, on: false };
       const { st, vs, v, vmin, vmax, stops } = view(e);
+      // the age of the newest point at or before the page clock; none without a clock
+      // (the shore editor) or before the data arrives
+      const t = loaded[e.name]?.data?.t ?? [];
+      const iLast = finite(clock) ? bisect(t, clock, true) - 1 : -1;
+      const age = iLast >= 0 ? clock - t[iLast] : null;
       return {
         ...base,
+        age,
+        stale: age != null && age > TRACK_STALE_S,
+        lastTime: iLast >= 0 ? new Date(t[iLast] * 1000).toISOString().slice(11, 16) : null,
         on: st.on,
         var: st.var,
         vars: (e.vars ?? []).map((x) => ({ name: x.name, title: x.title ?? x.name })),
@@ -566,6 +587,10 @@ export function renderTrackRows(doc, container, tracks, { onChange = () => {} } 
     }
     const body = el("div", "grid-body");
     body.append(el("div", r.status === "ready" ? "grid-title" : "grid-title grid-dim", r.title));
+    if (r.status === "ready" && r.age != null) {
+      const cls = r.stale ? "grid-dim track-age stale" : "grid-dim track-age";
+      body.append(el("div", cls, `last point ${r.lastTime} UTC, ${ageText(r.age)} ago`));
+    }
     if (r.status === "preparing") body.append(el("div", "grid-dim", "preparing"));
     if (r.status === "error" || (r.status === "ready" && r.error)) body.append(el("div", "grid-dim grid-error", r.error ?? "error"));
     if (r.status === "ready" && r.on) {

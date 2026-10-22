@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { buildSegments, createTrackLayers, percentile, renderTrackRows, typingIn } from "../../src/modcruise/web/static/tracklayers.js";
+import { buildSegments, createTrackLayers, percentile, renderTrackRows, typingIn, ageText, TRACK_STALE_S } from "../../src/modcruise/web/static/tracklayers.js";
 import { createGridLayers, formatValue } from "../../src/modcruise/web/static/gridlayers.js";
 
 const H = 3600;
@@ -583,4 +583,44 @@ test("typingIn holds a redraw only for a number input inside the rows", () => {
   assert.equal(typingIn(box, { inside: true, tagName: "SELECT" }), false);
   assert.equal(typingIn(box, { inside: false, tagName: "INPUT", type: "number" }), false);
   assert.equal(typingIn(box, null), false);
+});
+
+test("ageText reads minutes, hours, and days", () => {
+  assert.equal(ageText(20), "<1 min");
+  assert.equal(ageText(14 * 60 + 30), "14 min");
+  assert.equal(ageText(2 * H + 5 * 60), "2 h 05 min");
+  assert.equal(ageText(3 * 24 * H + 600), "3 d");
+});
+
+test("a row gives the age of the newest drawn point, stale past TRACK_STALE_S", async () => {
+  // the last point is at hour 47; the clock 10 min later is fresh, 20 min later is stale
+  let now = T0 + 47 * H + 600;
+  const { tl } = await setup({ now: () => now });
+  let r = tl.rows()[0];
+  assert.equal(r.age, 600);
+  assert.equal(r.lastTime, "23:00");
+  assert.equal(r.stale, false);
+  now = T0 + 47 * H + TRACK_STALE_S + 60;
+  await tl.tick();
+  r = tl.rows()[0];
+  assert.equal(r.age, TRACK_STALE_S + 60);
+  assert.equal(r.stale, true);
+});
+
+test("in a replay the age counts from the newest point at or before the clock", async () => {
+  // the file runs ahead of the clock: the newest drawn point is at hour 10
+  const { tl } = await setup({ now: () => T0 + 10 * H + 120 });
+  const r = tl.rows()[0];
+  assert.equal(r.age, 120);
+  assert.equal(r.lastTime, "10:00");
+});
+
+test("without a page clock or before the data arrives there is no age", async () => {
+  const { tl } = await setup({ now: () => null });
+  assert.equal(tl.rows()[0].age, null);
+  assert.equal(tl.rows()[0].stale, false);
+  const h = fakeHandle();
+  const pending = createTrackLayers({ handle: h, fetchData: () => new Promise(() => {}), now: () => T0 });
+  pending.apply(listing(UW));
+  assert.equal(pending.rows()[0].age, null);
 });
