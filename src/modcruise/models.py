@@ -25,6 +25,8 @@ from pydantic import (
 )
 
 from modcruise import geo
+from modcruise.grid import NAME_RE
+from modcruise.trackfile import TrackVarStyle
 
 Priority = Literal["essential", "optional"]
 ZoneMode = Literal["soft", "hard"]
@@ -463,6 +465,10 @@ class UnderwayLayerConfig(BaseModel):
     sources : dict of list of str
         ``underway`` source name to the variables taken from it. A variable may
         be named under one source only.
+    vars : dict of TrackVarStyle
+        ``[underway_layer.vars.<name>]`` tables with ``title``, ``unit``, ``cmap``,
+        ``vmin`` and ``vmax`` for a listed variable. Written into the sidecar every
+        cycle, each key given here over the variable's own attributes.
     """
 
     name: str = "underway"
@@ -476,12 +482,19 @@ class UnderwayLayerConfig(BaseModel):
     bin_s: float = Field(default=60.0, gt=0)
     gap_s: float = Field(default=300.0, gt=0)
     sources: dict[str, list[str]] = Field(min_length=1)
+    vars: dict[str, TrackVarStyle] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _vars_listed(self) -> "UnderwayLayerConfig":
+        listed = {name for names in self.sources.values() for name in names}
+        for name in self.vars:
+            if name not in listed:
+                raise ValueError(f"vars.{name}: {name} is not listed under any source")
+        return self
 
     @field_validator("name")
     @classmethod
     def _layer_name(cls, v: str) -> str:
-        from modcruise.grid import NAME_RE
-
         if not NAME_RE.match(v):
             raise ValueError(f"layer name {v!r}: use letters, digits, '_', '.', '-'")
         return v

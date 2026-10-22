@@ -65,16 +65,27 @@ def _positions(gps: xr.Dataset, freq: pd.Timedelta) -> tuple[pd.Series, pd.Serie
     return _resample(lat, freq).mean(), lon_b
 
 
-def _variable(src: str, ds: xr.Dataset, name: str, freq: pd.Timedelta) -> tuple | None:
+def _skip(src: str, name: str, why: str, warned: set | None) -> None:
+    """Log a skipped variable, once per ``(src, name)`` when ``warned`` is kept."""
+    if warned is not None:
+        if (src, name) in warned:
+            return
+        warned.add((src, name))
+    log.warning("%s: %s, skipped", src, why)
+
+
+def _variable(
+    src: str, ds: xr.Dataset, name: str, freq: pd.Timedelta, warned: set | None
+) -> tuple | None:
     """The bin medians of one variable and its attributes, or None to skip it."""
     if _n(ds) == 0:
         # no record yet (pump off, new source): the column stays, all NaN
         return pd.Series([], index=pd.DatetimeIndex([], dtype="datetime64[ns]"), dtype=float), {}
     if name not in ds:
-        log.warning("%s: no variable %s, skipped", src, name)
+        _skip(src, name, f"no variable {name}", warned)
         return None
     if ds[name].dims != ("time",) or ds[name].dtype.kind not in "iuf":
-        log.warning("%s: %s is not numeric on time, skipped", src, name)
+        _skip(src, name, f"{name} is not numeric on time", warned)
         return None
     attrs = {k: ds[name].attrs[k] for k in ("long_name", "units") if k in ds[name].attrs}
     return _resample(_series(ds, name), freq).median(), attrs
@@ -85,6 +96,7 @@ def build_track(
     sources: dict[str, xr.Dataset],
     variables: dict[str, list[str]],
     bin_s: float,
+    warned: set | None = None,
 ) -> xr.Dataset:
     """Bin positions and variables to ``bin_s`` seconds and join them on the bin time.
 
@@ -100,6 +112,9 @@ def build_track(
     bin_s : float
         Bin width in seconds. Bins start at whole multiples of ``bin_s`` from the
         epoch and are labeled with their start.
+    warned : set, optional
+        ``(source, variable)`` pairs already warned about as skipped. A pair is
+        logged once and added; without the set every skip is logged.
 
     Returns
     -------
@@ -117,7 +132,7 @@ def build_track(
         if src not in sources:
             continue
         for name in names:
-            got = _variable(src, sources[src], name, freq)
+            got = _variable(src, sources[src], name, freq, warned)
             if got is not None:
                 columns[name], attrs[name] = got
     frame = pd.concat(columns, axis=1, join="outer").dropna(subset=["lat", "lon"])
@@ -128,7 +143,22 @@ def build_track(
     )
 
 
-def _cycle(cfg: UnderwayLayerConfig, cruise, layers_dir: Path) -> tuple[TrackInfo | None, str]:
+def _sidecar_vars(cfg: UnderwayLayerConfig, ds: xr.Dataset) -> dict[str, dict]:
+    """Per variable title and unit from the attributes, each config key over them."""
+    out = {}
+    for v in ds.data_vars:
+        if v in ("lat", "lon"):
+            continue
+        style = {"title": ds[v].attrs.get("long_name"), "unit": ds[v].attrs.get("units")}
+        if v in cfg.vars:
+            style.update(cfg.vars[v].model_dump(exclude_none=True))
+        out[str(v)] = style
+    return out
+
+
+def _cycle(
+    cfg: UnderwayLayerConfig, cruise, layers_dir: Path, warned: set | None = None
+) -> tuple[TrackInfo | None, str]:
     """One cycle; returns the written track or None, and the line to report."""
     names = list(dict.fromkeys([cfg.gps, *cfg.sources]))
     try:
@@ -145,14 +175,11 @@ def _cycle(cfg: UnderwayLayerConfig, cruise, layers_dir: Path) -> tuple[TrackInf
     if gps is None:
         return None, f"nothing written: no GPS, source {cfg.gps} not read"
     sources = {k: data[k] for k in cfg.sources if k in data}
-    ds = build_track(gps, sources, {k: cfg.sources[k] for k in sources}, cfg.bin_s)
+    variables = {k: cfg.sources[k] for k in sources}
+    ds = build_track(gps, sources, variables, cfg.bin_s, warned)
     if ds.sizes["time"] == 0:
         return None, f"nothing written: no GPS positions in {cfg.gps}"
-    vars = {
-        str(v): {"title": ds[v].attrs.get("long_name"), "unit": ds[v].attrs.get("units")}
-        for v in ds.data_vars
-        if v not in ("lat", "lon")
-    }
+    vars = _sidecar_vars(cfg, ds)
     try:
         info = publish_track(
             ds,
@@ -169,7 +196,9 @@ def _cycle(cfg: UnderwayLayerConfig, cruise, layers_dir: Path) -> tuple[TrackInf
     return info, f"wrote {info.name}: {info.n} points to {last:%Y-%m-%d %H:%M} UTC"
 
 
-def cycle(cfg: UnderwayLayerConfig, cruise, layers_dir: Path) -> TrackInfo | None:
+def cycle(
+    cfg: UnderwayLayerConfig, cruise, layers_dir: Path, warned: set | None = None
+) -> TrackInfo | None:
     """Sync, read, bin, and write the track layer once.
 
     Parameters
@@ -180,13 +209,15 @@ def cycle(cfg: UnderwayLayerConfig, cruise, layers_dir: Path) -> TrackInfo | Non
         Anything with ``sync(*names)`` and ``read(name)``.
     layers_dir : Path
         The layers folder, or a cruise directory.
+    warned : set, optional
+        Skipped ``(source, variable)`` pairs already logged; see `build_track`.
 
     Returns
     -------
     TrackInfo or None
         None when there is no GPS data or the write failed.
     """
-    return _cycle(cfg, cruise, layers_dir)[0]
+    return _cycle(cfg, cruise, layers_dir, warned)[0]
 
 
 def _print(line: str) -> None:
@@ -240,10 +271,18 @@ async def run(
                 f"underway ship {cfg.ship} has no source {', '.join(unknown)}; "
                 f"choose from {', '.join(sorted(known))}"
             )
+    warned: set[tuple[str, str]] = set()  # a skipped variable is logged once per process
     while True:
         t0 = time.monotonic()
-        # the share copy and the parse block, so they run off the event loop
-        info, line = await asyncio.to_thread(_cycle, cfg, cruise, Path(layers_dir))
+        try:
+            # the share copy and the parse block, so they run off the event loop
+            info, line = await asyncio.to_thread(_cycle, cfg, cruise, Path(layers_dir), warned)
+        except Exception as e:
+            if once:
+                raise
+            # an odd dataset must not end the producer; the next cycle tries again
+            log.exception("cycle failed")
+            info, line = None, f"nothing written: {e}"
         report(f"{line} ({time.monotonic() - t0:.1f} s)")
         if once:
             return info

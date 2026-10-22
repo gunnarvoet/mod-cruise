@@ -282,6 +282,106 @@ async def test_run_rejects_unknown_source(tmp_path):
         )
 
 
+async def test_run_survives_an_unexpected_cycle_error(tmp_path, monkeypatch, caplog):
+    real, calls, lines, slept = ul.build_track, [], [], []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise KeyError("odd dataset")
+        return real(*a, **k)
+
+    class Stop(Exception):
+        pass
+
+    async def sleep(s):
+        slept.append(s)
+        if len(slept) == 2:
+            raise Stop
+
+    monkeypatch.setattr(ul, "build_track", flaky)
+    with caplog.at_level(logging.ERROR, logger="modcruise.underway_layer"), pytest.raises(Stop):
+        await ul.run(
+            _cfg(),
+            tmp_path,
+            sleep=sleep,
+            make_cruise=lambda cfg: FakeCruise(_data()),
+            report=lines.append,
+        )
+    assert lines[0].startswith("nothing written: 'odd dataset'")
+    assert lines[1].startswith("wrote underway: 10 points")
+    assert "odd dataset" in caplog.text and (tmp_path / "underway.nc").is_file()
+
+
+async def test_run_once_reraises_an_unexpected_cycle_error(tmp_path, monkeypatch):
+    def broken(*a, **k):
+        raise KeyError("odd dataset")
+
+    monkeypatch.setattr(ul, "build_track", broken)
+    with pytest.raises(KeyError):
+        await ul.run(
+            _cfg(),
+            tmp_path,
+            once=True,
+            make_cruise=lambda cfg: FakeCruise(_data()),
+            report=lambda s: None,
+        )
+
+
+async def test_run_warns_about_a_missing_variable_once(tmp_path, caplog):
+    slept = []
+
+    class Stop(Exception):
+        pass
+
+    async def sleep(s):
+        slept.append(s)
+        if len(slept) == 3:
+            raise Stop
+
+    cfg = _cfg(sources={"tsg": ["sst", "chl"]})
+    with caplog.at_level(logging.WARNING, logger="modcruise.underway_layer"), pytest.raises(Stop):
+        await ul.run(
+            cfg,
+            tmp_path,
+            sleep=sleep,
+            make_cruise=lambda c: FakeCruise(_data()),
+            report=lambda s: None,
+        )
+    assert caplog.text.count("no variable chl") == 1
+
+
+def test_cycle_config_vars_override_attrs_in_sidecar(tmp_path):
+    cfg = _cfg(
+        vars={
+            "surfacetemp": {"title": "Hull temperature", "unit": "°C", "cmap": "RdYlBu_r"},
+            "sst": {"vmin": 17.0, "vmax": 19.0},
+        }
+    )
+    info = ul.cycle(cfg, FakeCruise(_data()), tmp_path)
+    side = tomllib.loads((tmp_path / "underway.toml").read_text())
+    assert side["vars"]["surfacetemp"] == {
+        "title": "Hull temperature",
+        "unit": "°C",
+        "cmap": "RdYlBu_r",
+    }
+    assert side["vars"]["sst"] == {
+        "title": "sea surface temperature",
+        "unit": "°C",
+        "vmin": 17.0,
+        "vmax": 19.0,
+    }
+    sst = next(v for v in info.vars if v.name == "sst")
+    assert (sst.vmin, sst.vmax, sst.fixed) == (17.0, 19.0, True)
+
+
+def test_cycle_config_vars_for_a_skipped_variable_are_not_written(tmp_path):
+    cfg = _cfg(vars={"surfacetemp": {"unit": "°C"}})
+    info = ul.cycle(cfg, FakeCruise(_data(), read_errors={"sbe38"}), tmp_path)
+    assert info is not None
+    assert "surfacetemp" not in tomllib.loads((tmp_path / "underway.toml").read_text())["vars"]
+
+
 # config
 
 
@@ -318,6 +418,32 @@ def test_config_defaults_and_home_expansion(monkeypatch):
 def test_config_rejects_bad_sources(sources, match):
     with pytest.raises(ValidationError, match=match):
         _cfg(sources=sources)
+
+
+@pytest.mark.parametrize(
+    "vars, match",
+    [
+        ({"chl": {"unit": "mg/m3"}}, "chl"),
+        ({"sst": {"cmap": "nope"}}, "colormap"),
+        ({"sst": {"vmin": 2, "vmax": 1}}, "vmin"),
+        ({"sst": {"color": "red"}}, "color"),
+    ],
+)
+def test_config_rejects_bad_vars(vars, match):
+    with pytest.raises(ValidationError, match=match):
+        _cfg(vars=vars)
+
+
+def test_config_vars_from_toml(tmp_path):
+    Cruise.init(tmp_path, m.CruiseConfig(name="T", ship="S", cruise_id="X"))
+    with open(tmp_path / "cruise.toml", "a") as f:
+        f.write(
+            '\n[underway_layer]\nship = "discovery"\ncruise_id = "DY202"\nlocal_dir = "uw"\n\n'
+            '[underway_layer.sources]\nsbe38 = ["surfacetemp"]\n\n'
+            '[underway_layer.vars.surfacetemp]\ntitle = "Hull temperature"\nunit = "°C"\n'
+        )
+    c = Cruise.open(tmp_path).config.underway_layer
+    assert c.vars["surfacetemp"].title == "Hull temperature" and c.vars["surfacetemp"].unit == "°C"
 
 
 def test_config_rejects_bad_name():
