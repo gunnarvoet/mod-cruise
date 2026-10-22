@@ -7,7 +7,7 @@ import { ageLine, attachLive, createLiveState, leavingFirstPort } from "./live.j
 import { syncFeatureLayers } from "./layersync.js";
 import { formatLat, formatLon } from "./geo.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
-import { createTrackLayers, renderTrackRows, TRACK_TICK_MS } from "./tracklayers.js";
+import { createTrackLayers, renderTrackRows, TRACK_TICK_MS, typingIn } from "./tracklayers.js";
 import { installColumns } from "./columns.js";
 import { infoAnchor, itemInfo } from "./iteminfo.js";
 import { fmtClock } from "./items.js";
@@ -389,7 +389,7 @@ function renderToggles() {
 // pointer would lose a click or close an open select.
 function renderTrackRowsQuiet() {
   const box = $("track-rows");
-  if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  if (typingIn(box, document.activeElement)) return;
   renderTrackRows(document, box, tracks, { onChange: renderTrackRowsQuiet });
 }
 function trackError(e) {

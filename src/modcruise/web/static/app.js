@@ -13,7 +13,7 @@ import { renderBudget } from "./budget.js";
 import { openImportDialog } from "./importer.js";
 import { attachLive, createLiveState, isTypingIn, shouldDeferRender } from "./live.js";
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
-import { createTrackLayers, renderTrackRows, TRACK_TICK_MS } from "./tracklayers.js";
+import { createTrackLayers, renderTrackRows, TRACK_TICK_MS, typingIn } from "./tracklayers.js";
 import { installColumns } from "./columns.js";
 
 // Script errors land in the readout, so a broken page says why instead of staying dark.
@@ -590,7 +590,7 @@ function renderLayerRows() {
 // pointer would lose a click or close an open select.
 function renderTrackRowsQuiet() {
   const box = $("track-rows");
-  if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  if (typingIn(box, document.activeElement)) return;
   renderTrackRows(document, box, tracks, { onChange: renderTrackRowsQuiet });
 }
 const trackError = (e) => showError(`track layers: ${e?.message ?? e}`);

@@ -17,6 +17,12 @@ const HOUR = 3600;
 // how often the pages move the clip to the clock, in milliseconds
 export const TRACK_TICK_MS = 5000;
 
+// Whether `active` is a number input inside the rows `box`, where a redraw would eat the
+// typing. A checkbox or select keeps focus after a click too, but its change must redraw.
+export function typingIn(box, active) {
+  return Boolean(active && box.contains(active) && active.tagName === "INPUT" && active.type === "number");
+}
+
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
 const own = (obj, key) => obj != null && typeof key === "string" && Object.hasOwn(obj, key);
 

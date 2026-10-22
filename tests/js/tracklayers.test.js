@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { buildSegments, createTrackLayers, percentile, renderTrackRows } from "../../src/modcruise/web/static/tracklayers.js";
+import { buildSegments, createTrackLayers, percentile, renderTrackRows, typingIn } from "../../src/modcruise/web/static/tracklayers.js";
 import { createGridLayers, formatValue } from "../../src/modcruise/web/static/gridlayers.js";
 
 const H = 3600;
@@ -573,4 +573,14 @@ test("a blur from a pressed pointer redraws only after the pointer is released",
   assert.equal(redraws, 0);
   await tick0();
   assert.equal(redraws, 1);
+});
+
+test("typingIn holds a redraw only for a number input inside the rows", () => {
+  const box = { contains: (n) => n?.inside === true };
+  assert.equal(typingIn(box, { inside: true, tagName: "INPUT", type: "number" }), true);
+  // a checked or unchecked box keeps focus after the click; the redraw must still run
+  assert.equal(typingIn(box, { inside: true, tagName: "INPUT", type: "checkbox" }), false);
+  assert.equal(typingIn(box, { inside: true, tagName: "SELECT" }), false);
+  assert.equal(typingIn(box, { inside: false, tagName: "INPUT", type: "number" }), false);
+  assert.equal(typingIn(box, null), false);
 });
