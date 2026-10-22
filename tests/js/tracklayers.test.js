@@ -340,3 +340,80 @@ test("formatValue is exported from gridlayers and still on the grid object", () 
   assert.equal(formatValue(18.4, 6), "18.4");
   assert.equal(createGridLayers({ handle: {} }).formatValue(0.0123, 0.05), "0.0123");
 });
+
+test("a rewrite that drops the chosen variable redraws the loaded data at once", async () => {
+  const s = memStorage();
+  const h = fakeHandle();
+  let release;
+  const fetchData = (name, stamp) => (stamp === "s1" ? Promise.resolve(DATA) : new Promise((res) => { release = res; }));
+  const tl = createTrackLayers({ handle: h, storage: s, fetchData });
+  await tl.apply(listing(UW));
+  tl.setVar("uw", "sss");
+  h.calls.length = 0;
+  const p = tl.apply(listing({ ...UW, stamp: "s2", vars: [SST] }));
+  // the s1 data still holds sst: its segments replace the sss ones before s2 lands
+  const layer = h.calls.find((c) => c[0] === "layer");
+  assert.ok(layer, "redrawn at once");
+  assert.equal(layer[2].features[0].properties.v, 1);
+  assert.deepEqual(range(h), [0, 46]);
+  release(DATA);
+  await p;
+});
+
+test("old segments are not styled with a variable they do not hold", async () => {
+  const h = fakeHandle();
+  let release;
+  const ONLY = { ...UW, default_var: "sss", vars: [{ ...SSS, fixed: false }] };
+  const old = { ...DATA, vars: { sss: K.map((k) => 30 + k / 10) } };
+  const fetchData = (name, stamp) => (stamp === "s1" ? Promise.resolve(old) : new Promise((res) => { release = res; }));
+  const tl = createTrackLayers({ handle: h, fetchData, now: () => T0 + 100 * H });
+  await tl.apply(listing(ONLY));
+  h.calls.length = 0;
+  const p = tl.apply(listing({ ...UW, stamp: "s2", vars: [SST] }));
+  tl.tick();
+  tl.setWindow("uw", "24");
+  assert.deepEqual(h.calls, [], "no redraw and no restyle of the sss segments");
+  release(DATA);
+  await p;
+  const layer = h.calls.find((c) => c[0] === "layer");
+  assert.equal(layer[2].features[0].properties.v, 1);
+  assert.deepEqual(range(h), [23, 46]);
+});
+
+test("a stored colormap that names an inherited key is repaired", async () => {
+  for (const cmap of ["toString", "constructor", "__proto__"]) {
+    const raw = JSON.stringify({ uw: { vars: { sst: { cmap } } } });
+    const { h, tl } = await setup({ storage: memStorage({ "modcruise:tracks": raw }) });
+    assert.equal(tl.rows()[0].cmap, "RdYlBu_r", cmap);
+    assert.deepEqual(lastStyle(h).stops, CM.RdYlBu_r);
+    tl.setCmap("uw", cmap); // not offered: ignored
+    assert.equal(tl.rows()[0].cmap, "RdYlBu_r", cmap);
+  }
+});
+
+test("hover readouts reuse the computed range and never sort", async () => {
+  let now = T0 + 30.5 * H;
+  const { h, tl } = await setup({ now: () => now });
+  const f = { layer: { id: "track-uw" }, properties: { t: T0 + 13 * H, v: 18.4567 } };
+  const sort = Array.prototype.sort;
+  let sorts = 0;
+  Array.prototype.sort = function (...a) {
+    sorts += 1;
+    return sort.apply(this, a);
+  };
+  try {
+    for (let i = 0; i < 20; i++) {
+      now += 60; // the replay clock moves, but no new point is reached
+      tl.readout(f);
+      tl.rows();
+    }
+    assert.equal(sorts, 0);
+    now = T0 + 31.2 * H; // one more point drawn: the range is computed once
+    tl.tick();
+    tl.readout(f);
+    assert.equal(sorts, 2); // the 2nd and the 98th percentile
+  } finally {
+    Array.prototype.sort = sort;
+  }
+  assert.deepEqual(range(h), [0, 30]);
+});

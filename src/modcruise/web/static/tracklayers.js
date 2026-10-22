@@ -16,6 +16,20 @@ const HI = 0.98;
 const HOUR = 3600;
 
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
+const own = (obj, key) => obj != null && typeof key === "string" && Object.hasOwn(obj, key);
+
+// The first index whose time is at least x, or above x when `above`; t is ascending,
+// and t.length means none.
+function bisect(t, x, above = false) {
+  let lo = 0;
+  let hi = t.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (t[mid] < x || (above && t[mid] === x)) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 
 // The p-quantile of the finite values, by index floor(p * (n - 1)) into the sorted
 // values; null when there are none. Nulls and NaN (fill values, pump off) are skipped.
@@ -59,6 +73,7 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
   const loaded = {}; // name -> { stamp, data } fetched
   const drawn = {}; // name -> { stamp, var } currently on the map
   const loadError = {}; // name -> message of a failed fetch
+  const rangeCache = {}; // name -> { key, lo, hi }: the percentiles of the last view
 
   function loadState() {
     try {
@@ -133,7 +148,7 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
       nearH: finite(s.nearH) && s.nearH > 0 ? s.nearH : NEAR_H,
       vmin: finite(s.vmin) && finite(s.vmax) ? s.vmin : v.fixed ? v.vmin : null,
       vmax: finite(s.vmin) && finite(s.vmax) ? s.vmax : v.fixed ? v.vmax : null,
-      cmap: s.cmap in cmaps ? s.cmap : dflt in cmaps || !Object.keys(cmaps).length ? dflt : Object.keys(cmaps)[0],
+      cmap: own(cmaps, s.cmap) ? s.cmap : own(cmaps, dflt) || !Object.keys(cmaps).length ? dflt : Object.keys(cmaps)[0],
     };
   }
   function storeVar(e, varName, fields) {
@@ -145,7 +160,10 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
 
   // The window, clip, and color range of a layer for the clock now. tEnd is the clock
   // clipped to the last point; the drawn points are those up to tEnd and inside the
-  // window; near takes the last nearH hours ending at the newest drawn point.
+  // window; near takes the last nearH hours ending at the newest drawn point. The
+  // percentiles are kept per layer, keyed by the data, the variable, and the indices of
+  // the first and last picked point, so a hover or a clock tick between two samples
+  // never sorts again.
   function view(e) {
     const st = ensure(e);
     const vs = varState(e, st.var);
@@ -163,15 +181,16 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
     if (vs.mode === "fixed" && finite(vs.vmin) && finite(vs.vmax)) {
       [lo, hi] = [vs.vmin, vs.vmax];
     } else if (vs.mode !== "fixed" && d && tEnd != null) {
-      const vals = d.vars?.[st.var] ?? [];
-      let iEnd = t.length - 1;
-      while (iEnd >= 0 && t[iEnd] > tEnd) iEnd--;
+      const iEnd = bisect(t, tEnd, true) - 1; // the newest drawn point
       let from = t0 ?? -Infinity;
       if (vs.mode === "near" && iEnd >= 0) from = Math.max(from, t[iEnd] - vs.nearH * HOUR);
-      const picked = [];
-      for (let i = iEnd; i >= 0 && t[i] >= from; i--) picked.push(vals[i]);
-      lo = percentile(picked, LO);
-      hi = percentile(picked, HI);
+      const iStart = bisect(t, from);
+      const key = `${loaded[e.name].stamp}|${st.var}|${iStart}|${iEnd}`;
+      if (rangeCache[e.name]?.key !== key) {
+        const picked = iEnd >= iStart ? (d.vars?.[st.var] ?? []).slice(iStart, iEnd + 1) : [];
+        rangeCache[e.name] = { key, lo: percentile(picked, LO), hi: percentile(picked, HI) };
+      }
+      ({ lo, hi } = rangeCache[e.name]);
     }
     if (lo == null || hi == null) [lo, hi] = [v.vmin ?? 0, v.vmax ?? 1];
     const [vmin, vmax] = widen(lo, hi);
@@ -184,7 +203,13 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
     return above ? above.name : null;
   }
 
+  // The fetched data holds the layer's chosen variable.
+  const holds = (e) => Array.isArray(loaded[e.name]?.data?.vars?.[ensure(e).var]);
+
+  // Old segments of another variable (a rewrite dropped it, the refetch is on its way)
+  // are left as they are, never colored with the new variable's range.
   function style(e) {
+    if (drawn[e.name]?.var !== ensure(e).var) return;
     const { vmin, vmax, t0, t1, stops } = view(e);
     handle.setTrackStyle(e.name, { stops, vmin, vmax, t0, t1 });
   }
@@ -247,13 +272,11 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
     for (const e of entries) {
       if (e.status !== "ready") continue;
       keep.add(e.name);
-      ensure(e);
-      if (requested[e.name] === e.stamp) {
-        // same data, but the listing may have changed a variable or colormap
-        if (drawn[e.name]?.stamp === e.stamp && drawn[e.name].var !== state[e.name].var) draw(e);
-        continue;
-      }
-      pending.push(fetchFor(e));
+      const st = ensure(e);
+      // the chosen variable changed under the drawn one (a rewrite dropped it): redraw
+      // from the data at hand when it holds the new one, else wait for the refetch
+      if (drawn[e.name] && drawn[e.name].var !== st.var && holds(e)) draw(e);
+      if (requested[e.name] !== e.stamp) pending.push(fetchFor(e));
     }
     for (const name of Object.keys(requested)) {
       if (keep.has(name)) continue;
@@ -328,7 +351,7 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
     if (st.var === varName) return;
     st.var = varName;
     saveState();
-    if (drawn[name]) draw(e);
+    if (drawn[name] && holds(e)) draw(e);
   }
 
   function setWindow(name, w) {
@@ -367,7 +390,7 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
 
   function setCmap(name, cmap) {
     const e = ready(name);
-    if (!e || !(cmap in (e.cmaps ?? {}))) return;
+    if (!e || !own(e.cmaps, cmap)) return;
     storeVar(e, ensure(e).var, { cmap });
     restyle(e);
   }
@@ -393,12 +416,17 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
     const id = feature?.layer?.id ?? feature?.source ?? "";
     const e = id.startsWith("track-") ? ready(id.slice(6)) : null;
     if (!e) return "";
-    const { st, v, vmin, vmax } = view(e);
+    // segments still of a variable the rewrite dropped are named by it, two decimals
+    const { st, v: chosen, vmin, vmax } = view(e);
+    const varName = drawn[e.name]?.var ?? st.var;
+    const stale = varName !== st.var;
+    const v = stale ? (varEntry(e, varName) ?? {}) : chosen;
     const value = feature.properties?.v;
     const t = feature.properties?.t;
-    const text = finite(value) ? `${formatValue(value, vmax - vmin)}${v.unit ? ` ${v.unit}` : ""}` : "–";
+    const span = stale ? null : vmax - vmin;
+    const text = finite(value) ? `${formatValue(value, span)}${v.unit ? ` ${v.unit}` : ""}` : "–";
     const hhmm = finite(t) ? `, ${new Date(t * 1000).toISOString().slice(11, 16)} UTC` : "";
-    return `${e.title ?? e.name} ${v.title ?? st.var} ${text}${hhmm}`;
+    return `${e.title ?? e.name} ${v.title ?? varName} ${text}${hhmm}`;
   }
 
   return { apply, rows, toggle, setVar, setWindow, setMode, setNearHours, setFixed, setCmap, move, tick, readout };
