@@ -106,7 +106,7 @@ async function loadLayers(listing) {
   listing ??= await api.layers();
   grids.apply(listing);
   // the rows show the new data's range once it is drawn, or the fetch's error
-  tracks.apply(listing).then(renderTrackRowsQuiet);
+  tracks.apply(listing).then(renderTrackRowsQuiet).catch(trackError);
   for (const l of listing.layers ?? []) {
     if (l.kind === "features" && !(l.name in layerState.features)) layerState.features[l.name] = true;
   }
@@ -384,11 +384,16 @@ function renderToggles() {
 }
 
 // Redraw the track rows unless the viewer is typing in one of them (a fixed range or
-// the near-ship hours), which a redraw would interrupt.
+// the near-ship hours), which a redraw would interrupt. A change in a track row, and
+// the blur of its inputs, redraw the track rows only: a grid row redrawn under the
+// pointer would lose a click or close an open select.
 function renderTrackRowsQuiet() {
   const box = $("track-rows");
   if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
-  renderTrackRows(document, box, tracks, { onChange: renderToggles });
+  renderTrackRows(document, box, tracks, { onChange: renderTrackRowsQuiet });
+}
+function trackError(e) {
+  window.__errors.push(`track layers: ${e?.message ?? e}`);
 }
 
 function setLayout(layout) {
@@ -543,9 +548,10 @@ setInterval(() => {
   live.tick();
   renderClock();
 }, 1000);
-// the track layers' clip and range follow the clock once a minute
+// the track layers' clip and range follow the clock once a minute, and a failed fetch
+// is retried
 setInterval(() => {
-  tracks.tick();
+  tracks.tick().then(renderTrackRowsQuiet).catch(trackError);
   renderTrackRowsQuiet();
 }, 60000);
 

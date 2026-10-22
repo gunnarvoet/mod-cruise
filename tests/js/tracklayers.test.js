@@ -313,6 +313,53 @@ test("a layer that leaves or turns to error is removed, non-ready rows show", as
   assert.deepEqual(tl.rows(), []);
 });
 
+// A fetcher that fails while `fail.on` is set.
+function flaky(fail) {
+  const f = (name, stamp) => {
+    f.calls.push([name, stamp]);
+    return fail.on ? Promise.reject(new Error("net")) : Promise.resolve(DATA);
+  };
+  f.calls = [];
+  return f;
+}
+
+for (const [how, next] of [
+  ["leaves", listing()],
+  ["turns to error", listing({ name: "uw", kind: "track", status: "error", error: "bad file", title: "Underway" })],
+]) {
+  test(`a drawn layer whose refetch failed is removed when it ${how}`, async () => {
+    const fail = { on: false };
+    const h = fakeHandle();
+    const tl = createTrackLayers({ handle: h, fetchData: flaky(fail) });
+    await tl.apply(listing(UW)); // drawn at s1
+    fail.on = true;
+    await tl.apply(listing({ ...UW, stamp: "s2" })); // the refetch fails
+    assert.match(tl.rows()[0].error, /track data not loaded: net/);
+    h.calls.length = 0;
+    await tl.apply(next);
+    assert.deepEqual(h.calls, [["layer", "uw", null]]);
+  });
+}
+
+test("a failed fetch is retried on the next tick", async () => {
+  const fail = { on: true };
+  const h = fakeHandle();
+  const fetchData = flaky(fail);
+  const tl = createTrackLayers({ handle: h, fetchData });
+  await tl.apply(listing(UW));
+  assert.match(tl.rows()[0].error, /not loaded/);
+  await tl.tick(); // still failing: retried, the error stays
+  assert.deepEqual(fetchData.calls, [["uw", "s1"], ["uw", "s1"]]);
+  assert.match(tl.rows()[0].error, /not loaded/);
+  fail.on = false;
+  await tl.tick();
+  assert.equal(fetchData.calls.length, 3);
+  assert.equal(tl.rows()[0].error, null);
+  assert.equal(h.calls.filter((c) => c[0] === "layer" && c[2] !== null).length, 1);
+  await tl.tick(); // loaded: no more fetches
+  assert.equal(fetchData.calls.length, 3);
+});
+
 test("toggle on restyles for the current clock", async () => {
   let now = T0 + 10 * H;
   const { h, tl } = await setup({ now: () => now });

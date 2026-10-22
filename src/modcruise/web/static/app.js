@@ -585,17 +585,20 @@ function renderLayerRows() {
   $("grid-fold").textContent = `layers (${ready})`;
 }
 // Redraw the track rows unless the viewer is typing in one of them (a fixed range or
-// the near-ship hours), which a redraw would interrupt.
+// the near-ship hours), which a redraw would interrupt. A change in a track row, and
+// the blur of its inputs, redraw the track rows only: a grid row redrawn under the
+// pointer would lose a click or close an open select.
 function renderTrackRowsQuiet() {
   const box = $("track-rows");
   if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
-  renderTrackRows(document, box, tracks, { onChange: renderLayerRows });
+  renderTrackRows(document, box, tracks, { onChange: renderTrackRowsQuiet });
 }
+const trackError = (e) => showError(`track layers: ${e?.message ?? e}`);
 // `listing` is the /api/layers object, fetched on boot and carried by every layers event.
 function applyGridListing(listing) {
   grids.apply(listing);
   // the rows show the new data's range once it is drawn, or the fetch's error
-  tracks.apply(listing).then(renderLayerRows);
+  tracks.apply(listing).then(renderLayerRows).catch(trackError);
   renderLayerRows();
 }
 $("layer-rows").hidden = localStorage.getItem("modcruise:editor:gridfold") !== "open";
@@ -605,10 +608,11 @@ $("grid-fold").addEventListener("click", () => {
   localStorage.setItem("modcruise:editor:gridfold", rows.hidden ? "closed" : "open");
 });
 api.layers().then(applyGridListing).catch((e) => showError(`layers: ${e.message}`));
-// the track layers' clip and range follow the clock once a minute
+// the track layers' clip and range follow the clock once a minute, and a failed fetch
+// is retried; only the track rows are redrawn, a grid row under the pointer is left be
 setInterval(() => {
-  tracks.tick();
-  renderLayerRows();
+  tracks.tick().then(renderTrackRowsQuiet).catch(trackError);
+  renderTrackRowsQuiet();
 }, 60000);
 
 // The value readout rides on the editor's readout line through editing.js. The track

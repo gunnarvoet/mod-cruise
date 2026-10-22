@@ -251,7 +251,7 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
         },
         (err) => {
           if (requested[name] !== stamp) return;
-          delete requested[name]; // the next listing tries again
+          delete requested[name]; // the next tick or listing tries again
           loadError[name] = `track data not loaded: ${err?.message ?? err}`;
         },
       );
@@ -281,7 +281,10 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
       if (drawn[e.name] && drawn[e.name].var !== st.var && holds(e)) draw(e);
       if (requested[e.name] !== e.stamp) pending.push(fetchFor(e));
     }
-    for (const name of Object.keys(requested)) {
+    // a failed refetch drops the name from `requested` while the old data stays drawn,
+    // so every name known in any of the three is checked
+    const known = new Set([...Object.keys(requested), ...Object.keys(loaded), ...Object.keys(drawn)]);
+    for (const name of known) {
       if (keep.has(name)) continue;
       delete requested[name];
       delete loaded[name];
@@ -410,10 +413,17 @@ export function createTrackLayers({ handle, storage = null, fetchData, now = () 
   }
 
   // The clock moved: take it, and re-apply the clip, the window, and the range of every
-  // drawn layer.
+  // drawn layer. A fetch that failed is tried again; the returned promise resolves once
+  // those retries settle.
   function tick() {
     clock = now();
-    for (const e of entries) if (e.status === "ready") restyle(e);
+    const retries = [];
+    for (const e of entries) {
+      if (e.status !== "ready") continue;
+      restyle(e);
+      if (loadError[e.name] && requested[e.name] !== e.stamp) retries.push(fetchFor(e));
+    }
+    return Promise.all(retries).then(() => undefined);
   }
 
   // `title variable value unit, HH:MM UTC` for a rendered segment of a track layer.
