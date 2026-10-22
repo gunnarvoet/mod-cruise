@@ -5,6 +5,7 @@ import contextlib
 import json
 import sys
 from datetime import UTC, date, datetime
+from importlib.metadata import version
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -19,6 +20,7 @@ from modcruise.schedule import ScheduleError
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="modcruise", description="Cruise planning and execution.")
+    p.add_argument("--version", action="version", version=f"modcruise {version('modcruise')}")
     sub = p.add_subparsers(dest="command", required=True)
 
     s = sub.add_parser("init", help="create a cruise directory")

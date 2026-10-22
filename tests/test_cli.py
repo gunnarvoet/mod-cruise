@@ -1,6 +1,8 @@
 import json
 from datetime import UTC, datetime
 
+import pytest
+
 from modcruise import models as m
 from modcruise.cli import main
 from modcruise.cruise import Cruise
@@ -182,3 +184,12 @@ def test_pod_header_prints_half_hour_offset(tmp_path, capsys):
     )
     assert main(["pod", str(tmp_path / "c"), "--day", "2027-03-01"]) == 0
     assert "UTC-9.5 h" in capsys.readouterr().out
+
+
+def test_version_prints_package_version(capsys):
+    from importlib.metadata import version
+
+    with pytest.raises(SystemExit) as e:
+        main(["--version"])
+    assert e.value.code == 0
+    assert capsys.readouterr().out.strip() == f"modcruise {version('modcruise')}"
