@@ -3,6 +3,8 @@ import os
 import shutil
 import time
 
+from conftest import _track_dataset
+
 from modcruise.layers import LayerRegistry
 from modcruise.models import LayersConfig
 
@@ -367,3 +369,94 @@ def test_old_stamp_is_pruned_only_after_the_new_entry_is_published(
     assert new != old
     assert seen == [(old, new)]  # the old directory went after the entry already said `new`
     assert not (tmp_path / "cache" / "g" / old).exists()
+
+
+# track layers --------------------------------------------------------------
+
+
+def _drop(tmp_path, src, name="ship"):
+    (tmp_path / "layers").mkdir(exist_ok=True)
+    shutil.copyfile(src, tmp_path / "layers" / f"{name}.nc")
+
+
+def test_track_file_becomes_ready_track(tmp_path, track_file):
+    r, _ = _registry(tmp_path, lambda: 0.0)
+    _drop(tmp_path, track_file)
+    (tmp_path / "layers" / "ship.toml").write_text(
+        'title = "Underway"\nvar = "sss"\n[vars.sst]\ncmap = "magma"\nvmin = 18\nvmax = 19\n'
+    )
+    assert r.scan(force=True) is True
+    e = r.listing()["layers"][0]
+    assert e["name"] == "ship" and e["kind"] == "track" and e["status"] == "ready"
+    assert e["error"] is None and e["title"] == "Underway" and e["default_var"] == "sss"
+    assert e["n"] == 180 and e["gap_s"] == 300
+    assert e["time_range"] == ["2025-10-26T08:00:00Z", "2025-10-26T10:59:00Z"]
+    by = {v["name"]: v for v in e["vars"]}
+    assert by["sst"]["unit"] == "degC" and by["sst"]["fixed"] is True
+    assert by["sst"]["vmin"] == 18 and by["sst"]["vmax"] == 19
+    assert len(by["sst"]["stops"]) == 32 and by["sss"]["fixed"] is False
+    assert {"viridis", "plasma", "cividis", "RdYlBu_r", "coolwarm", "magma"} == set(e["cmaps"])
+    assert r.entry("ship").stamp == e["stamp"]
+
+
+def test_track_rewrite_changes_stamp_and_data(tmp_path, track_file):
+    r, _ = _registry(tmp_path, lambda: 0.0)
+    _drop(tmp_path, track_file)
+    r.scan(force=True)
+    stamp = r.entry("ship").stamp
+    assert len(r.track_data("ship")["t"]) == 180
+    p = tmp_path / "layers" / "ship.nc"
+    _track_dataset(n=240).to_netcdf(p)
+    assert r.scan(force=True) is True
+    assert r.entry("ship").stamp != stamp
+    assert len(r.track_data("ship")["t"]) == 240
+    assert r.listing()["layers"][0]["n"] == 240
+
+
+def test_track_data_is_computed_once_per_entry(tmp_path, track_file):
+    r, _ = _registry(tmp_path, lambda: 0.0)
+    _drop(tmp_path, track_file)
+    r.scan(force=True)
+    assert r.track_data("ship") is r.track_data("ship")
+    assert r.track_data("nope") is None
+
+
+def test_track_removed(tmp_path, track_file):
+    r, _ = _registry(tmp_path, lambda: 0.0)
+    _drop(tmp_path, track_file)
+    r.scan(force=True)
+    (tmp_path / "layers" / "ship.nc").unlink()
+    assert r.scan(force=True) is True
+    assert r.listing()["layers"] == [] and r.track_data("ship") is None
+    assert not (tmp_path / "cache" / "ship").exists()
+
+
+def test_track_error_keeps_kind_track(tmp_path, track_file):
+    r, _ = _registry(tmp_path, lambda: 0.0)
+    _drop(tmp_path, track_file)
+    (tmp_path / "layers" / "ship.toml").write_text("bogus = 1\n")
+    r.scan(force=True)
+    e = r.listing()["layers"][0]
+    assert e["kind"] == "track" and e["status"] == "error" and e["error"]
+    assert r.track_data("ship") is None
+
+
+def test_unopenable_file_stays_grid(tmp_path):
+    r, _ = _registry(tmp_path, lambda: 0.0)
+    (tmp_path / "layers").mkdir()
+    (tmp_path / "layers" / "junk.nc").write_bytes(b"junk")
+    r.scan(force=True)
+    e = r.listing()["layers"][0]
+    assert e["kind"] == "grid" and e["status"] == "error"
+
+
+def test_listing_mixes_grids_and_tracks(tmp_path, sst_file, track_file):
+    r, _ = _registry(tmp_path, lambda: 0.0)
+    _drop(tmp_path, sst_file, "sst")
+    _drop(tmp_path, track_file, "ship")
+    r.scan(force=True)
+    by = {e["name"]: e for e in r.listing()["layers"]}
+    assert by["sst"]["kind"] == "grid" and by["ship"]["kind"] == "track"
+    assert r.tile("ship", "0", 0, 0, 0) is None
+    assert r.value("ship", "0", 30.0, -20.0) is None
+    assert r.track_data("sst") is None

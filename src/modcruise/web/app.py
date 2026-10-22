@@ -415,6 +415,20 @@ def create_app(cruise_dir: Path) -> FastAPI:
             out[name] = registry.value(name, s or "0", lat, lon)
         return out
 
+    @app.get("/api/layers/{name}/track")
+    def layer_track(name: str, request: Request):
+        gz = "gzip" in request.headers.get("accept-encoding", "").lower()
+        body = registry.track_body(name, gz)
+        if body is None:
+            raise HTTPException(404, f"no track layer {name}")
+        headers = {
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "Vary": "Accept-Encoding",
+        }
+        if gz:
+            headers["Content-Encoding"] = "gzip"
+        return Response(body, media_type="application/json", headers=headers)
+
     @app.get("/api/layers/{name}/{sel}/{z}/{x}/{y}.png")
     def layer_tile(name: str, sel: str, z: int, x: int, y: int):
         if not (0 <= z <= 22 and 0 <= x < 2**z and 0 <= y < 2**z):

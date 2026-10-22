@@ -8,6 +8,8 @@ new one.
 """
 
 import asyncio
+import gzip
+import json
 import os
 import shutil
 import sys
@@ -15,10 +17,12 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
+
+import xarray as xr
 
 from modcruise.grid import NAME_RE, GridFile, load_sidecar, parse_sel
 from modcruise.gridtiles import (
@@ -30,6 +34,7 @@ from modcruise.gridtiles import (
     value_at,
 )
 from modcruise.models import LayersConfig
+from modcruise.trackfile import TRACK_CMAPS, TrackFile, is_track, load_track_sidecar
 
 Status = Literal["preparing", "ready", "error"]
 
@@ -47,14 +52,21 @@ class GridEntry:
     file: GridFile | None
     copy_path: Path | None = None
     """The netCDF the entry was opened from: the cache copy, or the dropped file itself."""
+    kind: Literal["grid", "track"] = "grid"
+    track: TrackFile | None = None
+    cache: dict = field(default_factory=dict, compare=False, repr=False)
+    """Serialized track data, filled on first request. Two racing requests may both fill a
+    key; they store equal values, so the last write wins harmlessly."""
 
 
 def entry_payload(e: GridEntry) -> dict:
-    """The JSON object of a grid entry for the layer list."""
+    """The JSON object of a grid or track entry for the layer list."""
+    if e.kind == "track" and e.status == "ready" and e.track is not None:
+        return _track_payload(e)
     if e.status != "ready" or e.file is None:
         return {
             "name": e.name,
-            "kind": "grid",
+            "kind": e.kind,
             "status": e.status,
             "error": e.error,
             "title": e.name,
@@ -84,6 +96,36 @@ def entry_payload(e: GridEntry) -> dict:
         "dims": [{"name": d.name, "labels": d.labels, "default": d.default} for d in i.dims],
         "maxzoom": i.maxzoom,
         "stamp": e.stamp,
+    }
+
+
+def _track_payload(e: GridEntry) -> dict:
+    i = e.track.info
+    cmaps = list(TRACK_CMAPS) + [v.cmap for v in i.vars if v.cmap not in TRACK_CMAPS]
+    return {
+        "name": e.name,
+        "kind": "track",
+        "status": "ready",
+        "error": None,
+        "title": i.title,
+        "stamp": e.stamp,
+        "time_range": [_iso(i.time_range[0]), _iso(i.time_range[1])],
+        "n": i.n,
+        "gap_s": i.gap_s,
+        "default_var": i.default_var,
+        "vars": [
+            {
+                "name": v.name,
+                "title": v.title,
+                "unit": v.unit,
+                "stops": grid_stops(v.cmap),
+                "vmin": v.vmin,
+                "vmax": v.vmax,
+                "fixed": v.fixed,
+            }
+            for v in i.vars
+        ],
+        "cmaps": {c: grid_stops(c) for c in dict.fromkeys(cmaps)},
     }
 
 
@@ -294,12 +336,22 @@ class LayerRegistry:
                 name, "error", f"{name}: a directory and a file share this name", stamp, d, None
             )
         else:
+            kind: Literal["grid", "track"] = "grid"
             try:
                 src = self._source(name, stamp, path)
-                file = GridFile.open(src, name, load_sidecar(sidecar), self.config.max_steps)
-                entry = GridEntry(name, "ready", None, stamp, d, file, src)
+                with xr.open_dataset(src) as ds:
+                    if is_track(ds):
+                        kind = "track"
+                if kind == "track":
+                    track = TrackFile.open(
+                        src, name, load_track_sidecar(sidecar), self.config.max_track_points
+                    )
+                    entry = GridEntry(name, "ready", None, stamp, d, None, src, "track", track)
+                else:
+                    file = GridFile.open(src, name, load_sidecar(sidecar), self.config.max_steps)
+                    entry = GridEntry(name, "ready", None, stamp, d, file, src)
             except Exception as e:  # noqa: BLE001 - one bad file never stops the scan
-                entry = GridEntry(name, "error", str(e), stamp, d, None)
+                entry = GridEntry(name, "error", str(e), stamp, d, None, kind=kind)
         self.slices.drop((name,))
         return entry
 
@@ -365,6 +417,32 @@ class LayerRegistry:
             return e, parse_sel(sel, e.file.info)
         except ValueError:
             return None
+
+    def track_data(self, name: str) -> dict | None:
+        """The columnar data of a ready track, computed once per entry; ``None`` otherwise."""
+        e = self._entries.get(name)
+        if e is None or e.status != "ready" or e.track is None:
+            return None
+        data = e.cache.get("data")
+        if data is None:
+            data = e.cache["data"] = e.track.data()
+        return data
+
+    def track_body(self, name: str, compressed: bool) -> bytes | None:
+        """The JSON body of `track_data`, gzipped or plain, kept on the entry."""
+        e = self._entries.get(name)
+        data = self.track_data(name)
+        if e is None or data is None:
+            return None
+        raw = e.cache.get("json")
+        if raw is None:
+            raw = e.cache["json"] = json.dumps(data, separators=(",", ":")).encode()
+        if not compressed:
+            return raw
+        zipped = e.cache.get("gzip")
+        if zipped is None:
+            zipped = e.cache["gzip"] = gzip.compress(raw, 6, mtime=0)
+        return zipped
 
     def tile(self, name: str, sel: str, z: int, x: int, y: int) -> bytes | None:
         """The PNG tile, rendered on first request and kept on disk. ``None`` when unknown."""

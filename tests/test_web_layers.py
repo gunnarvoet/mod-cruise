@@ -93,3 +93,37 @@ def test_features_route_refuses_a_name_outside_the_layer_name_rule(cruise_dir):
     client = TestClient(create_app(cruise_dir))
     assert client.get("/api/layers/cable").status_code == 200
     assert client.get("/api/layers/.hidden").status_code == 404
+
+
+@pytest.fixture
+def track_client(cruise_dir, sst_file, track_file):
+    shutil.copyfile(sst_file, cruise_dir / "layers" / "sst.nc")
+    shutil.copyfile(track_file, cruise_dir / "layers" / "ship.nc")
+    return TestClient(create_app(cruise_dir))
+
+
+def test_track_data_route(track_client):
+    r = track_client.get("/api/layers/ship/track?v=x")
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "public, max-age=31536000, immutable"
+    d = r.json()
+    assert set(d) == {"t", "lat", "lon", "vars"} and set(d["vars"]) == {"sst", "sss"}
+    n = next(e for e in track_client.get("/api/layers").json()["layers"] if e["name"] == "ship")[
+        "n"
+    ]
+    assert len(d["t"]) == len(d["lat"]) == len(d["lon"]) == n
+    assert all(len(v) == n for v in d["vars"].values())
+
+
+def test_track_data_gzip(track_client):
+    r = track_client.get("/api/layers/ship/track", headers={"Accept-Encoding": "gzip"})
+    assert r.headers["content-encoding"] == "gzip" and r.headers["vary"] == "Accept-Encoding"
+    assert r.json()["t"]  # the client decodes the body
+    plain = track_client.get("/api/layers/ship/track", headers={"Accept-Encoding": "identity"})
+    assert "content-encoding" not in plain.headers
+    assert plain.json() == r.json()
+
+
+def test_track_data_404_for_grid_and_unknown(track_client):
+    assert track_client.get("/api/layers/sst/track").status_code == 404
+    assert track_client.get("/api/layers/nope/track").status_code == 404
