@@ -5,13 +5,14 @@ bathymetry, compute the schedule from a per-cruise time model, re-plan at sea wh
 and serve a read-only map with the live ship position to everyone aboard. One application: the
 shore plan is version one of the ship plan.
 
-Status: library core, shore editor with basemap tiles, and ship mode with position feeds, the
-live projection, the read-only shipboard page, and editor accounts. Layers (grids, tracks,
-publishing from Python) follow. Design in `docs/specs/`.
+Status: library core, shore editor with basemap tiles, ship mode with position feeds, the live
+projection, the read-only shipboard page, editor accounts, and grid and features layers with
+publishing from Python. Changes in `HISTORY.md`, design in `docs/specs/`.
 
 ```sh
 uv sync
 uv run pytest
+node --test tests/js/
 ```
 
 ## Example

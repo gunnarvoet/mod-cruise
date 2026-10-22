@@ -1,0 +1,26 @@
+# History
+
+## 2026.10.0
+
+First release.
+
+### New Features
+
+-   Library core: plan data model (ports, waypoints, stations with work blocks, moorings, tows, weather blocks, hazards), per-cruise time model for station work, schedule computation with actual times, an anchor, and the margin to the allowed cruise end, watch circle and hazard checks, and a cruise directory that saves every plan as a new version.
+-   Bathymetry depth lookup from a list of grids in `cruise.toml`, finest first, with a global grid filling the rest. Isobath snap and bottom profiles from the same grids.
+-   Exports to CSV, netCDF, GeoJSON and KML. Plan of the day for the bridge (`modcruise pod`) in decimal degrees or degrees and decimal minutes, with item notes, and as a LaTeX document (`--tex`).
+-   Import of stations and hazards from plain text lists, CSV, KML and GeoJSON. Imported points get the grid depth.
+-   Moon phase, daylight from sun elevation at the ship position, and a time budget of the schedule in hours steaming, working, settling, waiting on weather, and free.
+-   Basemap: Terrain-RGB tiles built once from the configured grids (`modcruise basemap`). Relief, hillshade and contours are drawn in the browser, with the contour interval and colormap changed in the layer panel.
+-   Shore editor (`modcruise serve`): schedule, map and item panels, recomputed on every edit, with undo and redo, drag rules, contour snap, multi-select, measure, place at distance, transect, scratch drawings, bottom profile, map snapshot, and a version list.
+-   Ship mode: position feeds from NMEA over UDP (GGA, RMC, VTG, HDT, DPT), the `underway` package, or a replay of a recorded track. A position log in `track/`, exported to netCDF with `modcruise track export`.
+-   Live projection of the remaining schedule from the ship position and the clock, with inferred departures, arrivals and tow ends. Inferred times are offered in the editor as one-click fills and never reach the plan file without a save.
+-   Read-only ship page for everyone aboard: map, ship marker, track, saved plan, projected schedule, local ship time beside UTC, item info popups. The editor moves to `/edit` behind a login, with accounts managed by `modcruise user`.
+-   Grid layers: a netCDF field on latitude and longitude dropped into the layers folder shows on the ship page and in the editor as a colored overlay with a colorbar, steppers through time or level axes, a value readout, and an optional sidecar for colormap, range and opacity. Layer order is set per viewer. `publish_grid` and `modcruise publish grid` check a grid with the same reader before copying it into the folder. `modcruise layers` lists the folder as the server sees it.
+-   Features layers (lines and points from a manifest) on both pages.
+-   Paths in `cruise.toml` expand `~` and environment variables.
+-   `modcruise --version` prints the package version.
+
+### Known Issues
+
+-   Lines crossing the antimeridian are drawn around the world on the map (`map.js` draws in [-180, 180) as is). Not a problem for an Atlantic cruise. Revisit before a Pacific one.
