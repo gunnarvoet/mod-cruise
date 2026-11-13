@@ -9,6 +9,8 @@
 ### Bug Fixes
 
 -   The editor draws the features layers of the layers folder, with a checkbox for each in the layer bar. Until now only the ship page showed them.
+-   A shore cruise no longer shows "waiting for position feed" in the editor. There is no feed in solo mode, so the banner never cleared. In ship mode the editor's banner is a pill at the bottom of the map, clear of the toolbar.
+-   The editor's layer panel starts below the map toolbar, which ran under it on narrower maps and hid the last buttons.
 
 ## 2026.10.0
 

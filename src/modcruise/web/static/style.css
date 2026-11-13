@@ -361,7 +361,8 @@ table.fields td.group {
 .map-panels {
   position: absolute;
   right: 8px;
-  top: 8px;
+  /* below the toolbar row (top 8px, 26px tall), which runs under the panel otherwise */
+  top: 42px;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -619,6 +620,24 @@ html[data-theme="light"] .budget .daylight {
 
 .live-banner[hidden] {
   display: none;
+}
+
+/* The editor's banner: a pill at the bottom center of the map, clear of the toolbar
+   and the layer panel at the top and the scale bar at the bottom right. Clicks pass
+   through to the map. */
+.live-banner.pill {
+  top: auto;
+  right: auto;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  /* left: 50% leaves half the map to shrink into; size to the text instead */
+  width: max-content;
+  max-width: 60%;
+  border-radius: 12px;
+  padding: 3px 12px;
+  font-size: 12px;
+  pointer-events: none;
 }
 
 .age.stale,

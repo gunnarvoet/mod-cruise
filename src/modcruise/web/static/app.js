@@ -516,7 +516,8 @@ api.events({
   },
   layers: (listing) => applyGridListing(listing),
 });
-attachLive(handle, live, { banner: $("live-banner") });
+// a shore cruise has no feed, so the waiting banner would never clear
+attachLive(handle, live, { banner: shipMode ? $("live-banner") : null });
 setInterval(() => live.tick(), 1000);
 api
   .live()
