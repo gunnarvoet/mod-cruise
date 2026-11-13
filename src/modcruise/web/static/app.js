@@ -15,6 +15,7 @@ import { attachLive, createLiveState, isTypingIn, shouldDeferRender } from "./li
 import { createGridLayers, renderGridRows, throttled } from "./gridlayers.js";
 import { createTrackLayers, renderTrackRows, TRACK_TICK_MS, typingIn } from "./tracklayers.js";
 import { installColumns } from "./columns.js";
+import { syncFeatureLayers } from "./layersync.js";
 
 // Script errors land in the readout, so a broken page says why instead of staying dark.
 window.__errors = [];
@@ -600,6 +601,52 @@ function applyGridListing(listing) {
   // the rows show the new data's range once it is drawn, or the fetch's error
   tracks.apply(listing).then(renderLayerRows).catch(trackError);
   renderLayerRows();
+  applyFeatureListing(listing).catch((e) => showError(`features layers: ${e.message}`));
+}
+
+// ----- features layers ---------------------------------------------------
+// The features layers of the layers folder (a manifest.toml and a features.geojson,
+// such as a cable route), drawn and synced as on the ship page, with one checkbox
+// each in the layer bar after the built-in layers. The scratch drawings have their
+// own checkbox and are left out here.
+
+const featureStamps = {}; // features layer name -> manifest stamp last fetched
+const featureOn = {}; // features layer name -> shown
+async function applyFeatureListing(listing) {
+  const layers = (listing.layers ?? []).filter((l) => l.name !== "scratch");
+  for (const l of layers) if (l.kind === "features" && !(l.name in featureOn)) featureOn[l.name] = true;
+  const names = await syncFeatureLayers(layers, featureStamps, {
+    fetchLayer: api.getLayer,
+    apply: (l, fc) => {
+      handle.setFeatureLayer(l.name, fc);
+      handle.setLayerVisible(`feat-${l.name}`, featureOn[l.name]);
+    },
+    onError: (l, e) => showError(`layer ${l.name}: ${e.message}`),
+  });
+  for (const name of Object.keys(featureOn)) {
+    if (!names.has(name)) {
+      handle.setFeatureLayer(name, null);
+      delete featureOn[name];
+      delete featureStamps[name];
+    }
+  }
+  renderFeatureToggles(Object.fromEntries(layers.map((l) => [l.name, l.title ?? l.name])));
+}
+function renderFeatureToggles(titles) {
+  $("feature-toggles").replaceChildren(
+    ...Object.entries(featureOn).map(([name, on]) => {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = on;
+      box.addEventListener("change", () => {
+        featureOn[name] = box.checked;
+        handle.setLayerVisible(`feat-${name}`, box.checked);
+      });
+      const label = document.createElement("label");
+      label.append(box, ` ${titles[name] ?? name}`);
+      return label;
+    }),
+  );
 }
 $("layer-rows").hidden = localStorage.getItem("modcruise:editor:gridfold") !== "open";
 $("grid-fold").addEventListener("click", () => {

@@ -1,5 +1,11 @@
 # History
 
+## Unreleased
+
+### Bug Fixes
+
+-   The editor draws the features layers of the layers folder, with a checkbox for each in the layer bar. Until now only the ship page showed them.
+
 ## 2026.10.0
 
 First release.
