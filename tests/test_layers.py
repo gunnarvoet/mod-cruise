@@ -3,9 +3,10 @@ import os
 import shutil
 import time
 
+import pytest
 from conftest import _track_dataset
 
-from modcruise.layers import LayerRegistry
+from modcruise.layers import LayerRegistry, features_list
 from modcruise.models import LayersConfig
 
 
@@ -280,6 +281,47 @@ def test_features_entries_carry_a_stamp(tmp_path):
     r.scan()
     e = r.listing()["layers"][0]
     assert e["kind"] == "features" and isinstance(e["stamp"], str) and e["stamp"]
+
+
+def _features_entry(tmp_path, manifest):
+    d = tmp_path / "layers" / "cable"
+    d.mkdir(parents=True)
+    (d / "manifest.toml").write_text('kind = "features"\n' + manifest)
+    return {e["name"]: e for e in features_list(tmp_path / "layers")}["cable"]
+
+
+def test_features_style_from_the_manifest(tmp_path):
+    e = _features_entry(tmp_path, 'color = "#ff00ff"\nwidth = 3\ndash = false\nopacity = 0.8\n')
+    assert e["style"] == {"color": "#ff00ff", "width": 3.0, "dash": None, "opacity": 0.8}
+    assert "error" not in e
+
+
+def test_features_style_defaults_to_empty(tmp_path):
+    assert _features_entry(tmp_path, "")["style"] == {}
+
+
+def test_features_dash_pattern_and_true(tmp_path):
+    assert _features_entry(tmp_path, "dash = [4, 2]\n")["style"] == {"dash": [4.0, 2.0]}
+    (tmp_path / "layers" / "cable" / "manifest.toml").write_text('kind = "features"\ndash = true\n')
+    e = {e["name"]: e for e in features_list(tmp_path / "layers")}["cable"]
+    assert e["style"] == {"dash": [3.0, 2.0]}
+
+
+@pytest.mark.parametrize(
+    "manifest, word",
+    [
+        ("width = 0\n", "width"),
+        ('width = "thick"\n', "width"),
+        ("opacity = 1.5\n", "opacity"),
+        ("color = 3\n", "color"),
+        ('dash = "yes"\n', "dash"),
+        ("dash = [4, -1]\n", "dash"),
+        ("dash = []\n", "dash"),
+    ],
+)
+def test_features_bad_style_is_listed_with_its_reason(tmp_path, manifest, word):
+    e = _features_entry(tmp_path, manifest)
+    assert e["kind"] == "features" and word in e["error"]
 
 
 async def test_run_polls_and_publishes(tmp_path, sst_file):

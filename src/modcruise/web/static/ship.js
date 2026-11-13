@@ -115,7 +115,7 @@ async function loadLayers(listing) {
   const names = await syncFeatureLayers(listing.layers, featureStamps, {
     fetchLayer: api.getLayer,
     apply: (l, fc) => {
-      handle.setFeatureLayer(l.name, fc, { title: l.title ?? l.name });
+      handle.setFeatureLayer(l.name, fc, l.style ?? {});
       handle.setLayerVisible(`feat-${l.name}`, layerState.features[l.name]);
     },
     onError: (l, e) => window.__errors.push(`layer ${l.name}: ${e.message}`),

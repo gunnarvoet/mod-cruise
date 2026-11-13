@@ -615,10 +615,12 @@ const featureOn = {}; // features layer name -> shown
 async function applyFeatureListing(listing) {
   const layers = (listing.layers ?? []).filter((l) => l.name !== "scratch");
   for (const l of layers) if (l.kind === "features" && !(l.name in featureOn)) featureOn[l.name] = true;
+  // a bad style key is drawn with the default style and named in the readout
+  for (const l of layers) if (l.kind === "features" && l.error) showError(l.error);
   const names = await syncFeatureLayers(layers, featureStamps, {
     fetchLayer: api.getLayer,
     apply: (l, fc) => {
-      handle.setFeatureLayer(l.name, fc);
+      handle.setFeatureLayer(l.name, fc, l.style ?? {});
       handle.setLayerVisible(`feat-${l.name}`, featureOn[l.name]);
     },
     onError: (l, e) => showError(`layer ${l.name}: ${e.message}`),

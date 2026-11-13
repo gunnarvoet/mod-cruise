@@ -280,6 +280,32 @@ overwriting a file in place is safe. A restart or a sidecar edit reuses the copy
 detected by file time and size: a rewrite with the same size in the same second is picked up
 on the next server start or by `modcruise layers`.
 
+## Features layers
+
+A directory in the layers folder with a `manifest.toml` and a `features.geojson` is a features
+layer: points, lines and polygons drawn on the ship page and in the editor, with a checkbox each
+in the layer bar. Without style keys a layer is a 1.5 px dashed line in light blue. The
+manifest sets the style of the whole layer, every key optional:
+
+```toml
+kind = "features"
+title = "Cable"
+color = "#ff00ff"   # any CSS color
+width = 3           # line width in px, default 1.5
+dash = false        # solid; true for the default dash [3, 2]; or a list of dash and gap lengths
+opacity = 1.0       # 0 to 1, default 1
+```
+
+A feature's own simplestyle properties override the manifest for that feature: `stroke`,
+`stroke-width` and `stroke-opacity` for lines and outlines, `fill` and `fill-opacity` for
+polygons, and `marker-color` for points. A `label` property is drawn next to the feature. The
+dash is the same for every feature of a layer, since the map library takes no per-feature
+dash. A bad style key is drawn with the defaults and named in the page's error readout.
+
+An edit of the manifest restyles the layer on open pages within a few seconds. Changes are
+detected by the manifest's file time, so after replacing `features.geojson` alone, `touch` the
+manifest to have the pages fetch it again.
+
 ## Track layers
 
 A netCDF file with latitude, longitude and underway variables along one time dimension, copied

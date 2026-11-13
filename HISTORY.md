@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### New Features
+
+-   Features layer style: `color`, `width`, `dash` and `opacity` in `manifest.toml` for the whole layer, and simplestyle properties (`stroke`, `stroke-width`, `stroke-opacity`, `fill`, `fill-opacity`, `marker-color`) per feature. A manifest edit restyles open pages without a reload. A bad key is listed with its reason and drawn with the defaults.
+
 ### Bug Fixes
 
 -   The editor draws the features layers of the layers folder, with a checkbox for each in the layer bar. Until now only the ship page showed them.

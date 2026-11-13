@@ -129,6 +129,53 @@ def _track_payload(e: GridEntry) -> dict:
     }
 
 
+DEFAULT_DASH = [3.0, 2.0]
+
+
+def _number(v) -> bool:
+    return isinstance(v, int | float) and not isinstance(v, bool)
+
+
+def feature_style(meta: dict) -> dict:
+    """The layer-wide style keys of a features manifest, checked.
+
+    ``color`` is a CSS color string, ``width`` the line width in px (> 0),
+    ``opacity`` in 0 to 1, and ``dash`` false for a solid line, true for the
+    default dash, or a list of positive dash and gap lengths in line widths. A
+    solid line is ``dash: None`` in the result. Absent keys are left out, so the
+    page applies its own defaults.
+
+    Raises
+    ------
+    ValueError
+        Naming the first bad key.
+    """
+    out: dict = {}
+    if "color" in meta:
+        if not isinstance(meta["color"], str) or not meta["color"]:
+            raise ValueError('color must be a color string such as "#ff00ff"')
+        out["color"] = meta["color"]
+    if "width" in meta:
+        if not _number(meta["width"]) or meta["width"] <= 0:
+            raise ValueError("width must be a number above 0")
+        out["width"] = float(meta["width"])
+    if "dash" in meta:
+        d = meta["dash"]
+        if d is False:
+            out["dash"] = None
+        elif d is True:
+            out["dash"] = list(DEFAULT_DASH)
+        elif isinstance(d, list) and d and all(_number(x) and x > 0 for x in d):
+            out["dash"] = [float(x) for x in d]
+        else:
+            raise ValueError("dash must be true, false, or a list of numbers above 0")
+    if "opacity" in meta:
+        if not _number(meta["opacity"]) or not 0 <= meta["opacity"] <= 1:
+            raise ValueError("opacity must be a number from 0 to 1")
+        out["opacity"] = float(meta["opacity"])
+    return out
+
+
 def features_list(layers_dir: Path) -> list[dict]:
     """The features layers: every directory with a ``manifest.toml``, in name order."""
     out = []
@@ -152,7 +199,14 @@ def features_list(layers_dir: Path) -> list[dict]:
                 }
             )
             continue
-        out.append({"name": d.name, "kind": meta.get("kind"), "title": meta.get("title")})
+        entry = {"name": d.name, "kind": meta.get("kind"), "title": meta.get("title")}
+        try:
+            entry["style"] = feature_style(meta)
+        except ValueError as e:
+            # drawn with the default style and listed with the reason
+            entry["style"] = {}
+            entry["error"] = f"{d.name}/manifest.toml: {e}"
+        out.append(entry)
     return out
 
 

@@ -6,6 +6,7 @@
 import * as maplibregl from "./vendor/maplibre-gl.mjs";
 import mlcontour from "./vendor/maplibre-contour.mjs";
 import { itemPositions } from "./items.js";
+import { featurePaint, withoutNulls } from "./featurestyle.js";
 
 const TERRAIN_URL = "/basemap/terrain/{z}/{x}/{y}.png";
 const GLYPHS_URL = "/static/vendor/fonts/{fontstack}/{range}.pbf";
@@ -666,8 +667,9 @@ export function createMap(container, manifest, options = {}) {
       else map.once("load", apply);
     },
     // A features layer from the layers directory, drawn as one source with fill, line,
-    // point, and label layers created on first use. null removes it.
-    setFeatureLayer(name, fc, { color = "#7aa7d9" } = {}) {
+    // point, and label layers created on first use. null removes it. `style` is the
+    // listing entry's manifest style (featurestyle.js); a later call restyles the layer.
+    setFeatureLayer(name, fc, style = {}) {
       const src = `feat-${name}`;
       const apply = () => {
         const ids = [`${src}-fill`, `${src}-line`, `${src}-points`, `${src}-labels`];
@@ -676,16 +678,22 @@ export function createMap(container, manifest, options = {}) {
           if (map.getSource(src)) map.removeSource(src);
           return;
         }
+        const paint = featurePaint(style);
         if (!map.getSource(src)) {
           map.addSource(src, { type: "geojson", data: fc });
           const before = map.getLayer("lines") ? "lines" : undefined;
           const vis = featureVisible[src] === false ? "none" : "visible";
-          map.addLayer({ id: ids[0], type: "fill", source: src, filter: ["==", ["geometry-type"], "Polygon"], layout: { visibility: vis }, paint: { "fill-color": color, "fill-opacity": 0.15 } }, before);
-          map.addLayer({ id: ids[1], type: "line", source: src, filter: ["any", ["==", ["geometry-type"], "LineString"], ["==", ["geometry-type"], "Polygon"]], layout: { visibility: vis }, paint: { "line-color": color, "line-width": 1.5, "line-dasharray": [3, 2] } }, before);
-          map.addLayer({ id: ids[2], type: "circle", source: src, filter: ["==", ["geometry-type"], "Point"], layout: { visibility: vis }, paint: { "circle-radius": 4, "circle-color": color } }, before);
-          map.addLayer({ id: ids[3], type: "symbol", source: src, filter: ["has", "label"], layout: { visibility: vis, "text-field": ["get", "label"], "text-font": FONT, "text-size": 12, "text-offset": [0, 1.1], "text-anchor": "top" }, paint: { "text-color": color, ...HALO } }, before);
+          map.addLayer({ id: ids[0], type: "fill", source: src, filter: ["==", ["geometry-type"], "Polygon"], layout: { visibility: vis }, paint: paint.fill }, before);
+          map.addLayer({ id: ids[1], type: "line", source: src, filter: ["any", ["==", ["geometry-type"], "LineString"], ["==", ["geometry-type"], "Polygon"]], layout: { visibility: vis }, paint: withoutNulls(paint.line) }, before);
+          map.addLayer({ id: ids[2], type: "circle", source: src, filter: ["==", ["geometry-type"], "Point"], layout: { visibility: vis }, paint: paint.points }, before);
+          map.addLayer({ id: ids[3], type: "symbol", source: src, filter: ["has", "label"], layout: { visibility: vis, "text-field": ["get", "label"], "text-font": FONT, "text-size": 12, "text-offset": [0, 1.1], "text-anchor": "top" }, paint: { ...paint.labels, ...HALO } }, before);
         } else {
           map.getSource(src).setData(fc);
+          // a manifest edit restyles in place; a null dash resets to a solid line
+          const groups = [paint.fill, paint.line, paint.points, paint.labels];
+          ids.forEach((id, i) => {
+            for (const [k, v] of Object.entries(groups[i])) map.setPaintProperty(id, k, v);
+          });
         }
       };
       if (styleReady) apply();

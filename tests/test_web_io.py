@@ -63,6 +63,7 @@ def test_scratch_layer_round_trip(client):
         "name": "scratch",
         "kind": "features",
         "title": "Scratch",
+        "style": {},
     }
     assert client.get("/api/layers/scratch").json() == fc
     assert client.get("/api/layers/nope").status_code == 404
