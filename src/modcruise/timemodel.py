@@ -116,7 +116,9 @@ def work_hours(item: Item, params: Params) -> float:
     elif isinstance(item, Tow):
         speed = params.tow.speed_kn if item.tow_speed_kn is None else item.tow_speed_kn
         length = geo.distance_nm(item.start.lat, item.start.lon, item.end.lat, item.end.lon)
-        hours = length / speed + params.tow.deploy_hours + params.tow.recover_hours
+        hours = length / speed
+        if item.towed:
+            hours += params.tow.deploy_hours + params.tow.recover_hours
     elif isinstance(item, WeatherBlock):
         hours = item.hours
     elif isinstance(item, Port | Waypoint):

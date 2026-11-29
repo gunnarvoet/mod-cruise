@@ -161,7 +161,7 @@ function workSummary(item) {
     return kinds.join("+") || "station";
   }
   if (item.kind === "mooring") return `mooring ${item.action}`;
-  if (item.kind === "tow") return "tow";
+  if (item.kind === "tow") return item.towed === false ? "line" : "tow";
   if (item.kind === "weather") return "weather";
   return item.kind;
 }

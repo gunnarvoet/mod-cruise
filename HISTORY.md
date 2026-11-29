@@ -4,6 +4,7 @@
 
 ### New Features
 
+-   A tow with `towed = false` (the "gear towed" checkbox in the item panel) is a line the ship runs with nothing in the water. It has no deploy or recover time. The plan of the day writes "line at 7.0 kn, 3 nm" and "end of line" in place of "tow" and "recover", and both pages call it a line. Plans without the key load as towed.
 -   Features layer style: `color`, `width`, `dash` and `opacity` in `manifest.toml` for the whole layer, and simplestyle properties (`stroke`, `stroke-width`, `stroke-opacity`, `fill`, `fill-opacity`, `marker-color`) per feature. A manifest edit restyles open pages without a reload. A bad key is listed with its reason and drawn with the defaults.
 
 ### Bug Fixes

@@ -80,6 +80,10 @@ Plan of the day for the bridge, in degrees and decimal minutes:
 uv run modcruise pod DY999 --day 2027-03-01 --coords dm
 ```
 
+A tow gives a start row and an end row. A tow with the "gear towed" box unchecked (`towed =
+false`) is a line the ship runs with nothing in the water. Its rows read "line at 7.0 kn, 3 nm"
+and "end of line", and it has no deploy or recover time.
+
 `--tex pod.tex` writes the same table, with the day's notes, as a LaTeX document for further
 editing. Add `--notes` to include item notes. The LaTeX button on the plan-of-the-day page
 downloads the same file. Every row has an `\itemnote{...}` line under it to edit, commented out

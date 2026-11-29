@@ -131,6 +131,8 @@ export function renderItemPanel(container, state, item, result, handlers, live =
     const len = distanceNm(item.start.lat, item.start.lon, item.end.lat, item.end.lon);
     t.append(row("length", el("span", {}, `${len.toFixed(1)} nm, ${bearingDeg(item.start.lat, item.start.lon, item.end.lat, item.end.lon).toFixed(0)}°`)));
     t.append(row("tow speed", numberField(item.tow_speed_kn, 0.1, (v) => edit("tow speed", (it) => (it.tow_speed_kn = v)), { placeholder: String(plan.params?.tow?.speed_kn ?? "") }), " kn"));
+    // unchecked: a line with nothing in the water, no deploy or recover time
+    t.append(row("gear towed", checkbox(item.towed !== false, (v) => edit("towed", (it) => (it.towed = v)))));
   }
   if (item.kind === "hazard") {
     item.points.forEach((p, k) => {

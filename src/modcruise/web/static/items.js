@@ -113,7 +113,7 @@ export function kindSummary(item, params) {
     case "mooring":
       return `mooring ${item.action}`;
     case "tow":
-      return `tow${item.tow_speed_kn ? ` @ ${item.tow_speed_kn} kn` : ""}`;
+      return `${item.towed === false ? "line" : "tow"}${item.tow_speed_kn ? ` @ ${item.tow_speed_kn} kn` : ""}`;
     case "weather":
       return `weather ${item.hours} h`;
     case "hazard":
@@ -137,7 +137,7 @@ export function newItem(kind, name, lat, lon) {
     case "mooring":
       return { ...base, kind, position: pos, depth: null, depth_source: "grid", depth_grid: null, action: "deploy", mooring_id: name, watch_radius_nm: null, zone_mode: null };
     case "tow":
-      return { ...base, kind, start: pos, end: { lat, lon: lon + 0.1 }, tow_speed_kn: null };
+      return { ...base, kind, start: pos, end: { lat, lon: lon + 0.1 }, tow_speed_kn: null, towed: true };
     case "weather":
       return { ...base, kind, hours: 12 };
     case "hazard":

@@ -68,6 +68,33 @@ def test_tow_gives_start_and_end_rows():
     labels = [r.label for r in rows]
     assert "T1 start" in labels and "T1 end" in labels
     assert rows[labels.index("T1 start")].work == "tow at 4.0 kn, 60 nm"
+    assert rows[labels.index("T1 end")].work == "recover"
+
+
+def test_line_rows_say_line_and_end_of_line():
+    plan = m.Plan(
+        items=[
+            m.Port(
+                id="p0",
+                name="P",
+                position=m.Position(lat=0, lon=0),
+                depart=datetime(2027, 3, 2, 8, tzinfo=UTC),
+            ),
+            m.Tow(
+                id="t1",
+                name="T1",
+                start=m.Position(lat=1, lon=0),
+                end=m.Position(lat=1, lon=1),
+                towed=False,
+            ),
+            m.Port(id="p1", name="P", position=m.Position(lat=0, lon=0)),
+        ]
+    )
+    rows = plan_of_day(compute_schedule(plan), plan, date(2027, 3, 2), 24.0, "decimal", 0.0)
+    labels = [r.label for r in rows]
+    assert rows[labels.index("T1 start")].work == "line at 4.0 kn, 60 nm"
+    assert rows[labels.index("T1 end")].work == "end of line"
+    assert all("tow" not in r.work and "recover" not in r.work for r in rows)
 
 
 def test_window_independent_of_stored_offset():

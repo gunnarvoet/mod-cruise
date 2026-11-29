@@ -72,6 +72,7 @@ test("kindSummary names the work of each kind", () => {
   assert.equal(kindSummary({ kind: "mooring", action: "recover" }, params), "mooring recover");
   assert.equal(kindSummary({ kind: "tow", tow_speed_kn: 4 }, params), "tow @ 4 kn");
   assert.equal(kindSummary({ kind: "tow" }, params), "tow");
+  assert.equal(kindSummary({ kind: "tow", towed: false, tow_speed_kn: 7 }, params), "line @ 7 kn");
   assert.equal(kindSummary({ kind: "weather", hours: 12 }, params), "weather 12 h");
   assert.equal(kindSummary({ kind: "hazard", points: [{}, {}] }, params), "hazard (2 pt)");
 });

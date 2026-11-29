@@ -49,6 +49,8 @@ def _work_text(plan: Plan, item_id: str) -> str:
         return f"mooring {it.action}"
     if isinstance(it, WeatherBlock):
         return "weather contingency"
+    if isinstance(it, Tow) and not it.towed:
+        return "line"
     return it.kind
 
 
@@ -115,7 +117,7 @@ def plan_of_day(
                         r.arrive,
                         r.item_id,
                         f"{r.name} start",
-                        f"tow at {speed:.1f} kn, {length:.0f} nm",
+                        f"{'tow' if item.towed else 'line'} at {speed:.1f} kn, {length:.0f} nm",
                         lat,
                         lon,
                         "",
@@ -126,9 +128,10 @@ def plan_of_day(
                 )
             if start <= busy_end < end:
                 lat, lon = _coords(item.end, coord_format)
+                end_text = "recover" if item.towed else "end of line"
                 rows.append(
                     PodRow(
-                        busy_end, r.item_id, f"{r.name} end", "recover", lat, lon, "", None, False
+                        busy_end, r.item_id, f"{r.name} end", end_text, lat, lon, "", None, False
                     )
                 )
         elif in_window:

@@ -159,12 +159,18 @@ class Mooring(_ItemBase):
 
 
 class Tow(_ItemBase):
-    """A towed section along a straight line."""
+    """A towed section along a straight line.
+
+    ``towed = False`` makes it a line the ship runs with nothing in the water:
+    no deploy or recover time, and "line" in place of "tow" and "recover" in the
+    plan of the day and on both pages.
+    """
 
     kind: Literal["tow"] = "tow"
     start: Position
     end: Position
     tow_speed_kn: float | None = Field(default=None, gt=0)
+    towed: bool = True
 
 
 class WeatherBlock(_ItemBase):

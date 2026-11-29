@@ -65,6 +65,21 @@ def test_tow_work_hours():
     assert tm.work_hours(t, m.Params()) == pytest.approx(17.008, abs=0.01)
 
 
+def test_line_work_hours_have_no_deploy_or_recover():
+    t = m.Tow(
+        id="t",
+        name="T1",
+        start=m.Position(lat=1, lon=0),
+        end=m.Position(lat=1, lon=1),
+        towed=False,
+    )
+    params = m.Params()
+    line_h = tm.work_hours(t, params)
+    tow_h = tm.work_hours(t.model_copy(update={"towed": True}), params)
+    assert tow_h - line_h == pytest.approx(params.tow.deploy_hours + params.tow.recover_hours)
+    assert params.tow.deploy_hours + params.tow.recover_hours > 0
+
+
 def test_micro_work_hours():
     s = m.Station(
         id="s",
