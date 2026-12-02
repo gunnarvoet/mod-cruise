@@ -4,11 +4,14 @@
 
 ### New Features
 
+-   Time window on stations, moorings, tows and weather blocks (`start_time` and `end_time`, "start at" and "end at" in the item panel). A start time holds the work until then. A ship that gets there early waits at the item before, as for a fixed port arrival. An end time fixes the departure, and the item's length becomes the time left after arrival. The work hours are then a minimum: an item squeezed below them still ends on time and warns "short by 1.1 h before the end time". With both set the item has a fixed window. A recorded departure and the anchor both override an end time. Plans without the keys load unchanged.
+-   The plan of the day lists an item already under way at the start of the day, from local midnight with the hours it has left. Its note begins with "under way since" and the arrival time.
 -   A tow with `towed = false` (the "gear towed" checkbox in the item panel) is a line the ship runs with nothing in the water. It has no deploy or recover time. The plan of the day writes "line at 7.0 kn, 3 nm" and "end of line" in place of "tow" and "recover", and both pages call it a line. Plans without the key load as towed.
 -   Features layer style: `color`, `width`, `dash` and `opacity` in `manifest.toml` for the whole layer, and simplestyle properties (`stroke`, `stroke-width`, `stroke-opacity`, `fill`, `fill-opacity`, `marker-color`) per feature. A manifest edit restyles open pages without a reload. A bad key is listed with its reason and drawn with the defaults.
 
 ### Bug Fixes
 
+-   The editor's "plan of the day" link opens today while the schedule is running. It opened the first day of the cruise.
 -   The editor draws the features layers of the layers folder, with a checkbox for each in the layer bar. Until now only the ship page showed them.
 -   A shore cruise no longer shows "waiting for position feed" in the editor. There is no feed in solo mode, so the banner never cleared. In ship mode the editor's banner is a pill at the bottom of the map, clear of the toolbar.
 -   The editor's layer panel starts below the map toolbar, which ran under it on narrower maps and hid the last buttons.

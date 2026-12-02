@@ -215,3 +215,16 @@ def test_speeds_and_rates_must_be_positive(value):
     with pytest.raises(ValidationError):
         m.Tow(**tow, tow_speed_kn=value)
     assert m.Tow(**tow).tow_speed_kn is None
+
+
+def test_time_window_end_must_follow_start():
+    t = datetime(2027, 3, 1, 8, tzinfo=UTC)
+    with pytest.raises(ValueError, match="end_time must be after start_time"):
+        m.WeatherBlock(id="w", name="W", hours=1, start_time=t, end_time=t)
+
+
+def test_time_window_round_trips_in_utc():
+    w = m.WeatherBlock(id="w", name="W", hours=1, end_time="2027-03-01T10:00:00+02:00")
+    again = m.WeatherBlock.model_validate_json(w.model_dump_json())
+    assert again.end_time == datetime(2027, 3, 1, 8, tzinfo=UTC)
+    assert again.start_time is None

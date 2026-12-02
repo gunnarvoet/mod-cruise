@@ -397,3 +397,31 @@ def test_on_station_past_the_waited_departure_is_late():
     assert s1["depart"].startswith("2027-03-02T18:00")
     assert p1["warnings"] and p1["warnings"][0].startswith("late by")
     assert p1["leg_free_hours"] == 0
+
+
+def test_on_station_with_an_end_time_projects_that_end():
+    end = datetime(2027, 3, 2, 20, tzinfo=UTC)
+    its = items()
+    its[1] = its[1].model_copy(update={"end_time": end})
+    p = m.Plan(items=its)
+    c = Cursor(cfg)
+    c.inferred["p0"] = Inferred(None, T0, T0)
+    c.inferred["s1"] = Inferred(arrived=datetime(2027, 3, 1, 14, tzinfo=UTC))
+    c.target_id = "s1"
+    now = datetime(2027, 3, 1, 15, tzinfo=UTC)
+    r = project(p, c, rec(now, 1.0, 1.0, 0.3), now, None, cfg)
+    assert row(r, "s1")["depart"].startswith("2027-03-02T20:00")
+
+
+def test_transit_to_a_start_time_keeps_it():
+    start = datetime(2027, 3, 1, 14, tzinfo=UTC)
+    its = items()
+    its[1] = its[1].model_copy(update={"start_time": start})
+    p = m.Plan(items=its)
+    c = Cursor(cfg)
+    c.inferred["p0"] = Inferred(None, T0, T0)
+    c.target_id = "s1"
+    now = datetime(2027, 3, 1, 9, tzinfo=UTC)
+    r = project(p, c, rec(now, 0.5, 1.0, 10.0), now, None, cfg)  # 30 nm at 10 kn: 12:00
+    assert row(r, "s1")["arrive"].startswith("2027-03-01T14:00")
+    assert row(r, "s1")["warnings"] == ["early by 2.0 h for the start time, to lose under way"]

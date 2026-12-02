@@ -375,3 +375,122 @@ def test_anchored_first_port_still_waits_in_port_for_a_later_fixed_arrival():
     assert s.rows[0].idle_hours == pytest.approx(38.0)
     assert s.rows[0].depart == fixed  # both ports at (0, 0): no steam
     assert s.rows[1].leg_free_hours == 0 and s.rows[1].warnings == []
+
+
+# time windows on work items: start_time holds the work, end_time fixes the departure
+
+
+def _hours(td):
+    return td.total_seconds() / 3600.0
+
+
+def test_end_time_stretches_the_item_to_its_end():
+    end = T0 + timedelta(hours=20)
+    s = compute_schedule(_plan(_port("p0", T0), _station("s01", end_time=end), _port("p1")))
+    stn, port = s.rows[1], s.rows[2]
+    assert stn.depart == end and stn.warnings == []
+    assert stn.work_hours == pytest.approx(_hours(end - stn.arrive))
+    assert port.arrive == pytest.approx(
+        end + timedelta(hours=port.steam_hours), abs=timedelta(seconds=1)
+    )
+
+
+def test_end_time_squeezing_the_work_warns_and_keeps_the_end():
+    end = T0 + timedelta(hours=7)  # arrival 6.0 h, 1.45 h of work
+    s = compute_schedule(_plan(_port("p0", T0), _station("s01", end_time=end), _port("p1")))
+    assert s.rows[1].depart == end
+    assert s.rows[1].warnings == ["short by 0.5 h before the end time"]
+
+
+def test_end_time_before_arrival_warns_and_leaves_on_arrival():
+    end = T0 + timedelta(hours=5)
+    s = compute_schedule(_plan(_port("p0", T0), _station("s01", end_time=end), _port("p1")))
+    assert s.rows[1].depart == s.rows[1].arrive and s.rows[1].work_hours == 0
+    assert s.rows[1].warnings == ["arrives after its end time"]
+
+
+def test_start_time_waits_at_the_item_before():
+    start = T0 + timedelta(hours=20)
+    s = compute_schedule(
+        _plan(_port("p0", T0), _station("s01"), _station("s02", lat=2.0, start_time=start))
+    )
+    s01, s02 = s.rows[1], s.rows[2]
+    assert s02.arrive == start and s02.warnings == []
+    assert s02.depart == pytest.approx(start + timedelta(hours=1.45), abs=timedelta(seconds=1))
+    assert s01.idle_hours == pytest.approx(20 - (2 * 6.004 + 1.45), abs=0.01)
+
+
+def test_start_time_reached_late_warns():
+    start = T0 + timedelta(hours=1)
+    s = compute_schedule(_plan(_port("p0", T0), _station("s01", start_time=start), _port("p1")))
+    assert s.rows[1].arrive > start
+    assert s.rows[1].warnings == ["late by 5.0 h for the start time"]
+
+
+def test_start_and_end_time_give_a_fixed_window():
+    start, end = T0 + timedelta(hours=20), T0 + timedelta(hours=32)
+    s = compute_schedule(
+        _plan(
+            _port("p0", T0),
+            _station("s01"),
+            _station("s02", lat=2.0, start_time=start, end_time=end),
+            _port("p1"),
+        )
+    )
+    assert (s.rows[2].arrive, s.rows[2].depart) == (start, end)
+    assert s.rows[2].work_hours == pytest.approx(12.0)
+
+
+def test_end_time_departure_cannot_wait_for_a_later_start():
+    # s01 ends at a fixed time, so the wait for s02's start is lost under way
+    end, start = T0 + timedelta(hours=10), T0 + timedelta(hours=20)
+    s = compute_schedule(
+        _plan(
+            _port("p0", T0),
+            _station("s01", end_time=end),
+            _station("s02", lat=2.0, start_time=start),
+        )
+    )
+    s01, s02 = s.rows[1], s.rows[2]
+    assert s01.depart == end and s01.idle_hours == 0
+    assert s02.arrive == start
+    assert s02.leg_free_hours == pytest.approx(10 - 6.0, abs=0.01)
+    assert s02.warnings == ["early by 4.0 h for the start time, to lose under way"]
+
+
+def test_end_time_applies_while_under_way_at_the_item():
+    end = T0 + timedelta(hours=30)
+    arr = T0 + timedelta(hours=7)
+    st = _station("s01", end_time=end, actual=m.Actual(arrived=arr))
+    s = compute_schedule(_plan(_port("p0", T0), st, _port("p1")))
+    assert (s.rows[1].arrive, s.rows[1].depart) == (arr, end)
+
+
+def test_recorded_departure_beats_end_time():
+    left = T0 + timedelta(hours=9)
+    st = _station(
+        "s01",
+        end_time=T0 + timedelta(hours=30),
+        actual=m.Actual(arrived=T0 + timedelta(hours=7), departed=left),
+    )
+    s = compute_schedule(_plan(_port("p0", T0), st, _port("p1")))
+    assert s.rows[1].depart == left and s.rows[1].frozen
+
+
+def test_anchor_beats_end_time():
+    now = T0 + timedelta(hours=12)
+    plan = m.Plan(
+        items=[_port("p0", T0), _station("s01", end_time=T0 + timedelta(hours=30)), _port("p1")],
+        anchor=m.Anchor(item_id="s01", depart=now),
+    )
+    assert compute_schedule(plan).rows[1].depart == now
+
+
+def test_no_window_leaves_the_schedule_unchanged():
+    plain = compute_schedule(_plan(_port("p0", T0), _station("s01"), _port("p1")))
+    unset = compute_schedule(
+        _plan(_port("p0", T0), _station("s01", start_time=None, end_time=None), _port("p1"))
+    )
+    assert [(r.arrive, r.depart, r.work_hours) for r in plain.rows] == [
+        (r.arrive, r.depart, r.work_hours) for r in unset.rows
+    ]

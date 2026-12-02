@@ -199,6 +199,15 @@ export function renderItemPanel(container, state, item, result, handlers, live =
   if (item.kind === "weather") {
     t.append(row("hours", numberField(item.hours, 0.5, (v) => edit("hours", (it) => (it.hours = v ?? 0)))));
   }
+  if (["station", "mooring", "tow", "weather"].includes(item.kind)) {
+    // a time window: start holds the work until then, end fixes the departure and the
+    // item's length becomes the time left
+    const start = row("start at (UTC)", datetimeField(item.start_time, (v) => edit("start time", (it) => (it.start_time = v))));
+    start.title = "not before this time: the ship waits at the item before";
+    const end = row("end at (UTC)", datetimeField(item.end_time, (v) => edit("end time", (it) => (it.end_time = v))));
+    end.title = "depart at this time; the length is whatever time is left";
+    t.append(start, end);
+  }
   if (item.kind !== "hazard") {
     t.append(
       row("priority", selectField(item.priority, ["essential", "optional"], (v) => edit("priority", (it) => (it.priority = v)))),

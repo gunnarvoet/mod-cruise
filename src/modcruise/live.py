@@ -36,6 +36,7 @@ from modcruise.schedule import (
     fixed_arrivals,
     late_warning,
     leg_free_warning,
+    start_target,
 )
 from modcruise.web.compute import row_dict
 
@@ -286,7 +287,7 @@ def project(
                 if rec.sog_kn is not None and rec.sog_kn >= config.sog_floor_kn:
                     speed = rec.sog_kn
                 eta = now + timedelta(hours=distance / speed)
-            target = fixed_arrivals(plan)[0].get(tgt.id)
+            target = start_target(tgt, fixed_arrivals(plan)[0])
             if eta is not None and target is not None:
                 # under way already, so time early is lost on the leg
                 note = late_warning(tgt, eta, target)

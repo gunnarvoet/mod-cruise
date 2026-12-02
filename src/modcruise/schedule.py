@@ -2,16 +2,19 @@
 
 Lays the plan's items end to end from the first port's departure. Items
 with actual times are frozen; the anchor overrides one item's departure. A
-port with a fixed arrival, and the pinned waypoints before it, are reached no
-earlier than their time: the ship waits at the item before, whose departure
-includes that free time as its ``idle_hours``. An item before that has already
-left, or whose departure is pinned (the anchor, or a mid-cruise port's honored
-``depart``), cannot wait, and the arriving row's ``leg_free_hours`` is lost under
-way. The first port is never pinned: its departure is where the plan starts.
+port with a fixed arrival, the pinned waypoints before it, and a work item with
+a ``start_time`` are reached no earlier than their time: the ship waits at the
+item before, whose departure includes that free time as its ``idle_hours``. An
+item before that has already left, or whose departure is pinned (the anchor, a
+mid-cruise port's honored ``depart``, or an item's ``end_time``), cannot wait,
+and the arriving row's ``leg_free_hours`` is lost under way. A work item with
+an ``end_time`` departs then, and its ``work_hours`` are the time it gets.
+The first port is never pinned: its departure is where the plan starts.
 """
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import cast
 
 from modcruise import geo, sun
 from modcruise.models import (
@@ -25,6 +28,7 @@ from modcruise.models import (
     Tow,
     Waypoint,
     WeatherBlock,
+    _WorkItem,
 )
 from modcruise.timemodel import work_hours
 
@@ -154,7 +158,29 @@ def fixed_arrivals(plan: Plan) -> tuple[dict[str, datetime], dict[str, str]]:
 
 
 def _target_name(item: Item) -> str:
-    return "fixed arrival" if isinstance(item, Port) else "pinned time"
+    if isinstance(item, Port):
+        return "fixed arrival"
+    return "pinned time" if isinstance(item, Waypoint) else "start time"
+
+
+def start_target(item: Item, fixed: dict[str, datetime]) -> datetime | None:
+    """The time an item may not be reached before: its fixed arrival or its start time."""
+    t = fixed.get(item.id)
+    if isinstance(item, _WorkItem) and item.start_time is not None:
+        t = item.start_time if t is None else max(t, item.start_time)
+    return t
+
+
+def _end_at(item: Item, arrive: datetime, work: float, warnings: list[str]) -> datetime:
+    """The departure for an item with an end time, warning when its work does not fit."""
+    end = cast(_WorkItem, item).end_time
+    if end < arrive:
+        warnings.append("arrives after its end time")
+        return arrive
+    short = arrive + timedelta(hours=work) - end
+    if short > LATE_SLACK:
+        warnings.append(f"short by {short.total_seconds() / 3600.0:.1f} h before the end time")
+    return end
 
 
 def late_warning(item: Item, arrive: datetime, target: datetime) -> str | None:
@@ -183,6 +209,8 @@ def _departure_pinned(plan: Plan, first: Port, prev: ScheduleRow) -> bool:
     if plan.anchor is not None and plan.anchor.item_id == prev.item_id:
         return True
     item = plan.item(prev.item_id)
+    if isinstance(item, _WorkItem) and item.end_time is not None and prev.depart == item.end_time:
+        return True
     return (
         isinstance(item, Port)
         and item is not first
@@ -258,7 +286,7 @@ def compute_schedule(plan: Plan, allowed_end: datetime | None = None) -> Schedul
             frozen = False
         else:
             arrive = planned_arrive
-            target = fixed.get(item.id)
+            target = start_target(item, fixed)
             if target is not None and target - arrive > LATE_SLACK:
                 # wait at the item before; if it already left, the leg has the free time
                 prev = rows[-1]
@@ -278,6 +306,10 @@ def compute_schedule(plan: Plan, allowed_end: datetime | None = None) -> Schedul
             frozen = False
         if item.id in pin_notes:
             warnings.append(pin_notes[item.id])
+        if isinstance(item, _WorkItem) and item.end_time is not None and actual.departed is None:
+            # flexible length: the item takes the time left before its end
+            depart = _end_at(item, arrive, work, warnings)
+            work = (depart - arrive).total_seconds() / 3600.0
 
         if item is first:
             if first.arrive is not None:

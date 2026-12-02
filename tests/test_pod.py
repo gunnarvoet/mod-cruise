@@ -216,3 +216,19 @@ def test_to_latex_table_and_notes():
     assert tex.count("\n" + r"% \itemnote{}" + "\n") == len(rows) - 1
     tex = to_latex(rows, "Plan of the day", "meta", item_notes=True)
     assert "\n" + r"\itemnote{check the winch\newline spare CTD}" in tex
+
+
+def test_item_under_way_at_window_start_shows_remaining_hours():
+    # S01 arrives 03:00Z March 2 and works into the next day's window
+    plan = _plan(depart=datetime(2027, 3, 1, 21, tzinfo=UTC))
+    s = compute_schedule(plan)
+    row = next(r for r in s.rows if r.item_id == "s01")
+    day_start = datetime(2027, 3, 2, 4, tzinfo=UTC)
+    assert row.arrive < day_start < row.depart  # the test plan straddles the start
+    rows = plan_of_day(s, plan, date(2027, 3, 2), 12.0, "dm", -4.0)
+    ongoing = next(r for r in rows if r.item_id == "s01")
+    assert ongoing.time == day_start
+    assert ongoing.work == "CTD to 1000 m"
+    assert ongoing.note == "under way since 02 Mar 03:00"
+    busy_end = row.depart - timedelta(hours=row.idle_hours)
+    assert ongoing.duration_hours == pytest.approx((busy_end - day_start).total_seconds() / 3600)

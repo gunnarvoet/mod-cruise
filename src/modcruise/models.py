@@ -108,6 +108,30 @@ class _ItemBase(BaseModel):
     actual: Actual = Field(default_factory=Actual)
 
 
+class _WorkItem(_ItemBase):
+    """An item with work time, which may carry a time window.
+
+    ``start_time`` holds the work until that time: a ship that gets there early
+    waits at the item before, as for a fixed port arrival. ``end_time`` fixes the
+    departure, so the item's length is whatever time is left. Its work hours
+    become a minimum, and an item squeezed below them still ends on time with a
+    warning. Either may be set alone.
+    """
+
+    start_time: UtcDatetime | None = None
+    end_time: UtcDatetime | None = None
+
+    @model_validator(mode="after")
+    def _window_order(self) -> "_WorkItem":
+        if (
+            self.start_time is not None
+            and self.end_time is not None
+            and self.end_time <= self.start_time
+        ):
+            raise ValueError("end_time must be after start_time")
+        return self
+
+
 class Port(_ItemBase):
     """Start or end of the cruise. The first port carries the departure time.
 
@@ -133,7 +157,7 @@ class Waypoint(_ItemBase):
     pinned: bool = False
 
 
-class Station(_ItemBase):
+class Station(_WorkItem):
     """A point with one or more work blocks."""
 
     kind: Literal["station"] = "station"
@@ -144,7 +168,7 @@ class Station(_ItemBase):
     work: list[WorkBlock] = Field(default_factory=list)
 
 
-class Mooring(_ItemBase):
+class Mooring(_WorkItem):
     """A mooring deployment or recovery with a watch circle."""
 
     kind: Literal["mooring"] = "mooring"
@@ -158,7 +182,7 @@ class Mooring(_ItemBase):
     zone_mode: ZoneMode | None = None
 
 
-class Tow(_ItemBase):
+class Tow(_WorkItem):
     """A towed section along a straight line.
 
     ``towed = False`` makes it a line the ship runs with nothing in the water:
@@ -173,7 +197,7 @@ class Tow(_ItemBase):
     towed: bool = True
 
 
-class WeatherBlock(_ItemBase):
+class WeatherBlock(_WorkItem):
     """A contingency block of fixed duration with no position."""
 
     kind: Literal["weather"] = "weather"

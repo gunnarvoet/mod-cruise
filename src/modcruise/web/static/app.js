@@ -186,10 +186,23 @@ function renderActions() {
   const print = document.createElement("a");
   print.className = "tool";
   print.textContent = "plan of the day";
-  print.href = `/pod?day=${(ui.result?.rows?.[0]?.arrive ?? new Date().toISOString()).slice(0, 10)}`;
+  print.href = `/pod?day=${podDay(ui.result?.rows ?? [])}`;
   print.target = "_blank";
   exp.append(print);
   c.append(exp);
+}
+
+// The plan-of-the-day link opens today's local day while the schedule is
+// running, and its first day before the cruise or after it.
+function podDay(rows) {
+  const off = (cruise.config.utc_offset_hours ?? 0) * 3600000;
+  const localDay = (ms) => new Date(ms + off).toISOString().slice(0, 10);
+  const times = rows.flatMap((r) => [r.arrive, r.depart]).filter(Boolean).map(Date.parse);
+  const today = localDay(Date.now());
+  if (!times.length) return today;
+  const first = localDay(Math.min(...times));
+  const last = localDay(Math.max(...times));
+  return today >= first && today <= last ? today : first;
 }
 
 // Light and dark theme on <html data-theme>, remembered in the browser. The

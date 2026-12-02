@@ -134,23 +134,32 @@ def plan_of_day(
                         busy_end, r.item_id, f"{r.name} end", end_text, lat, lon, "", None, False
                     )
                 )
-        elif in_window:
+        elif in_window or r.arrive < start < busy_end:
+            # an item already under way at the window start shows from the window
+            # start, with the hours it has left
             lat, lon = _coords(r.arrive_position, coord_format)
             depth = ""
             if isinstance(item, Station | Mooring) and item.depth is not None:
                 depth = f"{item.depth:.0f} m"
+            note = item.note
+            if in_window:
+                t, hours = r.arrive, r.work_hours
+            else:
+                t, hours = start, (busy_end - start).total_seconds() / 3600.0
+                since = f"under way since {r.arrive.astimezone(UTC):%d %b %H:%M}"
+                note = f"{since}; {note}" if note.strip() else since
             rows.append(
                 PodRow(
-                    r.arrive,
+                    t,
                     r.item_id,
                     r.name,
                     _work_text(plan, r.item_id),
                     lat,
                     lon,
                     depth,
-                    r.work_hours,
+                    hours,
                     False,
-                    item.note,
+                    note,
                 )
             )
         # a wait that only overlaps the window still shows, from the window start
