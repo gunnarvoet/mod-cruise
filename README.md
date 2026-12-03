@@ -137,6 +137,10 @@ The build writes Terrain-RGB tiles to `basemap/terrain/` and keeps existing tile
 `--force`. Relief, hillshade, and contours are drawn in the browser from the tiles. The contour
 interval and the colormap change in the layer panel without a rebuild.
 
+The `plan` checkbox in the layer panel, and the `plan` chip on the ship page, hide the plan's
+stations, moorings, tows, route and labels, leaving the basemap and the layers folder on the
+map. The `route` and `labels` checkboxes keep their own state under it.
+
 Import takes a plain text list (one station per line: name, then latitude and longitude in
 decimal degrees or degrees and minutes with N, S, E, W), a CSV with name, lat, lon columns and
 optional type and depth columns, and KML or GeoJSON points as stations or lines as hazards.

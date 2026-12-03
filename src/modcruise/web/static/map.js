@@ -7,6 +7,7 @@ import * as maplibregl from "./vendor/maplibre-gl.mjs";
 import mlcontour from "./vendor/maplibre-contour.mjs";
 import { itemPositions } from "./items.js";
 import { featurePaint, withoutNulls } from "./featurestyle.js";
+import { ITEM_TOGGLES, itemLayerVisibility } from "./itemvis.js";
 
 const TERRAIN_URL = "/basemap/terrain/{z}/{x}/{y}.png";
 const GLYPHS_URL = "/static/vendor/fonts/{fontstack}/{range}.pbf";
@@ -334,6 +335,7 @@ export function createMap(container, manifest, options = {}) {
 
   const contourLayers = ["contours", "contour-labels"];
   let contoursVisible = true;
+  const itemToggles = {}; // plan, route and labels toggles, combined by itemLayerVisibility
   const featureVisible = {}; // visibility of features layers by source name, kept across reloads
   const gridVisible = {}; // the same for grid layers
   const trackVisible = {}; // the same for track layers, by layer id `track-<name>`
@@ -584,11 +586,16 @@ export function createMap(container, manifest, options = {}) {
     },
     setLayerVisible(name, visible) {
       const v = visible ? "visible" : "none";
+      if (ITEM_TOGGLES.has(name)) {
+        itemToggles[name] = visible;
+        for (const [id, on] of Object.entries(itemLayerVisibility(itemToggles))) {
+          if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+        }
+        return;
+      }
       const groups = {
         contours: contourLayers,
         zones: ["zones-fill", "zones-line"],
-        route: ["route"],
-        labels: ["labels", "line-labels"],
         scratch: ["scratch-fill", "scratch-line", "scratch-points", "scratch-labels"],
         ghosts: ["ghost-lines", "ghost-points"],
         track: ["track"],

@@ -77,7 +77,7 @@ api.colormaps().then((maps) => {
 
 let plan = null;
 let result = null;
-const layerState = { track: true, contours: true, features: {} };
+const layerState = { track: true, contours: true, plan: true, features: {} };
 let storage = null;
 try {
   storage = window.localStorage;
@@ -359,6 +359,11 @@ function renderToggles() {
       handle.setLayerVisible("contours", layerState.contours);
       renderToggles();
     }),
+    chip("plan", layerState.plan, () => {
+      layerState.plan = !layerState.plan;
+      handle.setLayerVisible("plan", layerState.plan);
+      renderToggles();
+    }, "stations, moorings, tows and route of the plan"),
   );
   for (const [name, on] of Object.entries(layerState.features)) {
     layers.append(
