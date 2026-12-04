@@ -3,6 +3,8 @@ name = "modcruise"
 version = "2026.12.0"
 description = "Research cruise planning and execution: station picking, time model, schedule, shipboard map"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Gunnar Voet", email = "gvoet@ucsd.edu" }
 ]
