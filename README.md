@@ -5,6 +5,10 @@ bathymetry, compute the schedule from a per-cruise time model, re-plan at sea wh
 and serve a read-only map with the live ship position to everyone aboard. One application: the
 shore plan is version one of the ship plan.
 
+![The shipboard page during a cruise: plan items, route and ship over relief, contours and a
+multibeam grid layer, with the ship track colored by an underway variable, and the schedule and
+layer toggles in the strip below](docs/img/ship-page.png)
+
 Status: library core, shore editor with basemap tiles, ship mode with position feeds, the live
 projection, the read-only shipboard page, editor accounts, and grid and features layers with
 publishing from Python. Changes in `HISTORY.md`, design in `docs/specs/`.
