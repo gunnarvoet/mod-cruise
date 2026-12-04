@@ -9,3 +9,7 @@ plans/
 .claude/worktrees/
 dist/
 node_modules/
+
+# personal notes and code reviews
+docs/notes_gunnar.md
+docs/reviews/
