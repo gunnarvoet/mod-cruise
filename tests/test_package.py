@@ -1,8 +1,10 @@
 import modcruise
 
 
-def test_package_has_version():
-    assert modcruise.__version__ == "0.1.0"
+def test_package_version_is_the_distribution_version():
+    from importlib.metadata import version
+
+    assert modcruise.__version__ == version("modcruise")
 
 
 def test_public_api():

@@ -8,6 +8,8 @@ in :mod:`modcruise.web`. See :class:`Cruise` for the directory-backed entry
 point.
 """
 
+from importlib.metadata import version
+
 from modcruise import export, importer, moon
 from modcruise.bathymetry import Bathymetry, fill_depths
 from modcruise.budget import Budget, compute_budget
@@ -41,7 +43,7 @@ from modcruise.publish import publish_file, publish_grid, publish_track
 from modcruise.schedule import Schedule, ScheduleError, compute_schedule, drop_preview
 from modcruise.zones import check_zones
 
-__version__ = "0.1.0"
+__version__ = version("modcruise")
 
 __all__ = [
     "Actual",
