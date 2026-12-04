@@ -1,6 +1,8 @@
 # History
 
-## Unreleased
+## 2026.12.0
+
+After JC299 Madeira cruise.
 
 ### New Features
 
