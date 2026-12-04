@@ -1,5 +1,18 @@
 # History
 
+## 2026.12.1
+
+Documentation and license release.
+
+### Bug Fixes
+
+-   `modcruise.__version__` reads the installed package version. It returned the stale string "0.1.0".
+
+### Documentation
+
+-   MIT license.
+-   README with install, quickstart and time model sections. The full `cruise.toml` reference and the time model parameters with their defaults are in `docs/config.md`, the layers folder formats in `docs/layers.md`.
+
 ## 2026.12.0
 
 After JC299 Madeira cruise.
